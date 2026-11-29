@@ -7,42 +7,59 @@
 <link rel="stylesheet" href="common.css">
 <style>
   html, body { background: transparent; overflow: hidden; }
-  .pill { position: absolute; inset: 6px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px; background: rgba(28,30,36,.96); border: 1px solid #3a3f4b; border-radius: 26px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
-  .grip { -webkit-app-region: drag; width: 22px; height: 40px; display: flex; align-items: center; justify-content: center; color: #6b7280; cursor: move; }
-  .pill button { -webkit-app-region: no-drag; background: transparent; border: none; border-radius: 18px; padding: 7px 10px; height: 38px; }
+  .pill { display: inline-flex; align-items: center; gap: 3px; margin: 5px; padding: 0 6px 0 2px; background: rgba(26,28,34,.97); border: 1px solid #3a3f4b; border-radius: 20px; box-shadow: 0 3px 12px rgba(0,0,0,.45); }
+  .pill svg.i { width: 15px; height: 15px; }
+  .grip { -webkit-app-region: drag; width: 16px; height: 30px; display: flex; align-items: center; justify-content: center; color: #565c6a; cursor: move; flex: none; }
+  .grip svg.i { width: 13px; height: 13px; }
+  .pill button { -webkit-app-region: no-drag; background: transparent; border: none; border-radius: 15px; padding: 0 8px; height: 30px; font-size: 12.5px; gap: 5px; }
   .pill button:hover { background: #343a46; }
+  .pill button.icon-only { width: 30px; padding: 0; justify-content: center; flex: none; }
   .pill button.rec { color: var(--rec); font-weight: 600; }
   .pill button.rec span { color: var(--text); }
   .pill button.stop { background: var(--rec); color: #fff; }
   .pill button.stop:hover { background: #dc2626; }
-  .sep { width: 1px; height: 24px; background: #3a3f4b; margin: 0 2px; }
-  .timer { font: 600 15px/1 "Cascadia Mono", Consolas, monospace; min-width: 64px; display: flex; align-items: center; gap: 6px; -webkit-app-region: drag; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: blink 1s infinite; }
+  .sep { width: 1px; height: 18px; background: #3a3f4b; margin: 0 2px; flex: none; }
+  .timer { font: 600 13px/1 "Cascadia Mono", Consolas, monospace; min-width: 50px; display: flex; align-items: center; gap: 5px; -webkit-app-region: drag; flex: none; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rec); animation: blink 1s infinite; flex: none; }
   .paused .dot { background: var(--warn); animation: none; }
   @keyframes blink { 50% { opacity: .25; } }
-  .countdown { font: 700 22px/1 "Segoe UI"; flex: 1; text-align: center; -webkit-app-region: drag; }
+  .countdown { font: 700 18px/1 "Segoe UI"; flex: 1; text-align: center; -webkit-app-region: drag; padding: 0 10px; }
   .pill button.qa.on { background: #1d4ed8; color: #fff; }
   .pill button.qa.on:hover { background: #2563eb; }
   .pill button.qa.warn { box-shadow: inset 0 0 0 2px var(--warn); }
   .hidden { display: none !important; }
-  .level { width: 40px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+  .level { width: 28px; height: 5px; background: #333; border-radius: 3px; overflow: hidden; flex: none; }
   .level i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s; }
-  .err { color: #fca5a5; flex: 1; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; -webkit-app-region: drag; }
+  .err { color: #fca5a5; font-size: 11px; padding: 0 10px; max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; -webkit-app-region: drag; }
+  .hideBtn { color: #868ea0; margin-left: 1px; }
+  .hideBtn:hover { background: #40242b; color: #f87171; }
+
+  /* ------------------------------------------------------------ mini mode */
+  /* no-drag: a clickable button marked app-region:drag can swallow its own click on Windows */
+  #miniDot { -webkit-app-region: no-drag; width: 36px; height: 36px; border-radius: 50%; padding: 0; display: flex;
+    align-items: center; justify-content: center; color: #d7dae2; background: rgba(32,34,40,.5); opacity: .78;
+    transition: opacity .15s, background .15s, transform .1s; }
+  #miniDot:hover { opacity: 1; background: rgba(40,43,52,.92); }
+  #miniDot:active { transform: scale(.94); }
+  #miniDot svg.i { width: 17px; height: 17px; }
+  body.collapsed .pill { background: transparent; border: none; box-shadow: none; margin: 5px; padding: 0; }
 </style>
 </head>
 <body>
 <div class="pill" id="pill">
-  <div class="grip" title="Drag to move" data-icon="grip"></div>
+  <div class="grip" id="grip" title="Drag to move" data-icon="grip"></div>
 
-  <div id="idle" class="row" style="gap:2px">
+  <button id="miniDot" class="hidden" title="ClipNote — click for Record, Snip, Screen, QA" data-icon="camera"></button>
+
+  <div id="idle" class="row hidden" style="gap:2px">
     <button class="rec" id="btnRecord" title="Record screen (Ctrl+Alt+R)" data-icon="record"><span>Record</span></button>
-    <div class="sep"></div>
-    <button id="btnRegion" title="Region screenshot (Ctrl+Alt+S)" data-icon="region"><span>Snip</span></button>
-    <button id="btnFull" title="Full-screen screenshot (Ctrl+Alt+F)" data-icon="monitor"><span>Screen</span></button>
+    <div class="sep" id="sepA"></div>
+    <button class="icon-only" id="btnRegion" title="Region screenshot (Ctrl+Alt+S)" data-icon="region"></button>
+    <button class="icon-only" id="btnFull" title="Full-screen screenshot (Ctrl+Alt+F)" data-icon="monitor"></button>
     <button id="btnQa" class="qa" title="QA session: screenshots → Word report" data-icon="word"><span id="qaLbl">QA</span></button>
-    <div class="sep"></div>
-    <button id="btnMenu" title="More" data-icon="more"></button>
-    <button id="btnHide" title="Hide to tray (click tray icon to bring back)" data-icon="close"></button>
+    <div class="sep" id="sepB"></div>
+    <button class="icon-only" id="btnMenu" title="More" data-icon="more"></button>
+    <button class="icon-only hideBtn" id="btnHide" title="Hide to tray (click tray icon to bring back)" data-icon="chevronDown"></button>
   </div>
 
   <div id="countdown" class="countdown hidden">Recording in 3…</div>
@@ -50,10 +67,10 @@
   <div id="recording" class="row hidden" style="gap:2px">
     <div class="timer" id="timer"><div class="dot"></div><span id="time">00:00</span></div>
     <button id="btnPause" title="Pause / resume (Ctrl+Alt+P)" data-icon="pause"><span id="pauseLbl">Pause</span></button>
-    <button id="btnMic" title="Mute / unmute microphone" data-icon="mic"></button>
+    <button class="icon-only" id="btnMic" title="Mute / unmute microphone" data-icon="mic"></button>
     <div class="level" id="level" title="Microphone level"><i></i></div>
     <button class="stop" id="btnStop" title="Stop and open editor (Ctrl+Alt+R)" data-icon="stop"><span>Stop</span></button>
-    <button id="btnDiscard" title="Discard recording" data-icon="trash"></button>
+    <button class="icon-only" id="btnDiscard" title="Discard recording" data-icon="trash"></button>
   </div>
 
   <div id="error" class="err hidden"></div>

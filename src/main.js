@@ -50,7 +50,9 @@ const DEFAULTS = {
   qaQuick: false,
   qaPerPage: 2,
   qaTester: '',
-  qaEnv: ''
+  qaEnv: '',
+  toolbarMode: 'full', // 'full' | 'mini' (small floating button that expands on click)
+  toolbarButtons: { record: true, region: true, full: true, qa: true }
 };
 let settings = { ...DEFAULTS };
 function loadSettings() {
@@ -141,7 +143,8 @@ function baseWebPrefs(extra = {}) {
 }
 
 function createToolbar() {
-  const W = 520, H = 64;
+  const mini = settings.toolbarMode === 'mini';
+  const W = mini ? 46 : 370, H = mini ? 46 : 46;
   const wa = screen.getPrimaryDisplay().workArea;
   let pos = settings.toolbarPos;
   const onScreen = pos && screen.getAllDisplays().some(d => pos.x >= d.bounds.x - 50 && pos.x < d.bounds.x + d.bounds.width && pos.y >= d.bounds.y - 10 && pos.y < d.bounds.y + d.bounds.height);
@@ -155,10 +158,21 @@ function createToolbar() {
   toolbarWin.setAlwaysOnTop(true, 'screen-saver');
   toolbarWin.setVisibleOnAllWorkspaces(true);
   applyContentProtection();
+  initPayloads.set(toolbarWin.webContents.id, { toolbarMode: settings.toolbarMode, toolbarButtons: settings.toolbarButtons });
   toolbarWin.loadURL(uiUrl('toolbar.html'));
   toolbarWin.once('ready-to-show', () => toolbarWin.showInactive());
   toolbarWin.on('moved', () => { const [x, y] = toolbarWin.getPosition(); settings.toolbarPos = { x, y }; saveSettings(); });
   toolbarWin.on('closed', () => { toolbarWin = null; });
+}
+
+// Toolbar style/content changed (mini vs full, which buttons) - rebuild the window so its
+// initial size and init payload match the new settings.
+function recreateToolbar() {
+  if (!toolbarWin) return;
+  const wasVisible = toolbarWin.isVisible();
+  toolbarWin.destroy();
+  createToolbar();
+  if (!wasVisible) toolbarWin.once('ready-to-show', () => toolbarWin.hide());
 }
 
 function applyContentProtection() {
@@ -389,6 +403,12 @@ function qaMenuItems() {
   ];
 }
 
+function toggleToolbarButton(key) {
+  const btns = { ...settings.toolbarButtons, [key]: !settings.toolbarButtons[key] };
+  if (!btns.record && !btns.region && !btns.full && !btns.qa) return; // keep at least one button visible
+  settings.toolbarButtons = btns; saveSettings(); recreateToolbar();
+}
+
 // ---------------------------------------------------------------- menus / tray
 function buildMenu() {
   return Menu.buildFromTemplate([
@@ -407,6 +427,22 @@ function buildMenu() {
     { type: 'separator' },
     { label: 'Change recordings folder…', click: () => chooseDir('videoDir') },
     { label: 'Change screenshots folder…', click: () => chooseDir('imageDir') },
+    { type: 'separator' },
+    {
+      label: 'Toolbar style', submenu: [
+        { label: 'Full toolbar (default)', type: 'radio', checked: settings.toolbarMode !== 'mini', click: () => { settings.toolbarMode = 'full'; saveSettings(); recreateToolbar(); } },
+        { label: 'Compact floating button', type: 'radio', checked: settings.toolbarMode === 'mini', click: () => { settings.toolbarMode = 'mini'; saveSettings(); recreateToolbar(); } },
+        { type: 'separator' },
+        {
+          label: 'Customize buttons', submenu: [
+            { label: 'Record', type: 'checkbox', checked: settings.toolbarButtons.record !== false, click: () => toggleToolbarButton('record') },
+            { label: 'Snip (region screenshot)', type: 'checkbox', checked: settings.toolbarButtons.region !== false, click: () => toggleToolbarButton('region') },
+            { label: 'Screen (full screenshot)', type: 'checkbox', checked: settings.toolbarButtons.full !== false, click: () => toggleToolbarButton('full') },
+            { label: 'QA session', type: 'checkbox', checked: settings.toolbarButtons.qa !== false, click: () => toggleToolbarButton('qa') }
+          ]
+        }
+      ]
+    },
     {
       label: 'Hide toolbar from recordings', type: 'checkbox', checked: !!settings.hideFromCapture,
       click: (mi) => { settings.hideFromCapture = mi.checked; saveSettings(); applyContentProtection(); }
@@ -480,9 +516,11 @@ function setupIpc() {
   on('toolbar:region', screenshotRegion);
   on('toolbar:full', screenshotFull);
   on('toolbar:hide', () => toolbarWin && toolbarWin.hide());
-  on('toolbar:resize', (e, w) => {
-    if (!toolbarWin) return; const [, h] = toolbarWin.getSize();
-    const W = Math.max(200, Math.min(800, Math.round(w))); toolbarWin.setResizable(true); toolbarWin.setSize(W, h); toolbarWin.setResizable(false);
+  on('toolbar:resize', (e, { w, h }) => {
+    if (!toolbarWin) return;
+    const [curX, curY] = toolbarWin.getPosition();
+    const W = Math.max(36, Math.min(800, Math.round(w))), H = Math.max(36, Math.min(200, Math.round(h)));
+    toolbarWin.setResizable(true); toolbarWin.setBounds({ x: curX, y: curY, width: W, height: H }); toolbarWin.setResizable(false);
   });
 
   // picker

@@ -36,7 +36,8 @@ window.ICONS = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.1" y2="15.9"/><line x1="14.5" y1="14.5" x2="20" y2="20"/><line x1="8.1" y1="8.1" x2="12" y2="12"/>',
   word: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 11l1.2 5 1.8-4.5 1.8 4.5 1.2-5"/>',
-  paste: '<rect x="6" y="4" width="12" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/>'
+  paste: '<rect x="6" y="4" width="12" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/>',
+  chevronDown: '<polyline points="5,9 12,16 19,9"/>'
 };
 window.icon = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${window.ICONS[name] || ''}</svg>`;
 window.hydrateIcons = (root = document) => root.querySelectorAll('[data-icon]').forEach(el => { el.insertAdjacentHTML('afterbegin', window.icon(el.dataset.icon)); });
