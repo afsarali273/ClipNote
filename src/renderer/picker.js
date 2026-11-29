@@ -76,7 +76,7 @@ async function loadCams(preferred) {
 }
 async function updateCam() {
   const on = $('camOn').checked;
-  $('camRow').classList.toggle('off', !on);
+  $('camRow').classList.toggle('camoff', !on); // not 'off': .voice.off blocks all clicks, including this checkbox
   $('camPosLbl').classList.toggle('hidden', $('camLayout').value === 'side');
   $('camSizeLbl').classList.toggle('hidden', $('camLayout').value === 'side');
   $('camPrev').classList.toggle('mirror', $('camMirror').checked);
