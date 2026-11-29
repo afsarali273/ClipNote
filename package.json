@@ -9,8 +9,8 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win --x64",
-    "dist:mac": "electron-builder --mac --arm64 --x64"
+    "dist": "electron-builder --win --x64 --publish never",
+    "dist:mac": "electron-builder --mac --arm64 --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.5.0",
