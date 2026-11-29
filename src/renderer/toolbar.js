@@ -129,13 +129,13 @@ api.onRecBegin(async (opts) => {
     rec.micGain = null; rec.analyser = null;
     if (opts.mic) {
       try {
-        const mic = await navigator.mediaDevices.getUserMedia({
-          audio: { deviceId: opts.micDeviceId && opts.micDeviceId !== 'default' ? { exact: opts.micDeviceId } : undefined, echoCancellation: true, noiseSuppression: true }
-        });
+        const mic = await navigator.mediaDevices.getUserMedia({ audio: VoiceFX.constraints(opts) });
         rec.streams.push(mic);
         const src = ctx.createMediaStreamSource(mic);
+        // voice enhancer (noise gate, EQ, compressor, boost, limiter) - see voice.js
+        const fx = await VoiceFX.build(ctx, src, opts);
         rec.micGain = ctx.createGain(); rec.analyser = ctx.createAnalyser(); rec.analyser.fftSize = 256;
-        src.connect(rec.micGain); rec.micGain.connect(dest); src.connect(rec.analyser);
+        fx.output.connect(rec.micGain); rec.micGain.connect(dest); fx.output.connect(rec.analyser); // meter shows the processed level
         hasAudio = true;
       } catch (e) { console.warn('mic failed', e); }
     }

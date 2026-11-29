@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:">
 <title>New recording</title>
 <link rel="stylesheet" href="common.css">
 <style>
@@ -19,7 +19,14 @@
   footer { border-top: 1px solid var(--line); padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; background: var(--panel); }
   footer label { display: flex; align-items: center; gap: 6px; color: var(--text); }
   .grow { flex: 1; }
+  .hidden { display: none !important; }
   .empty { color: var(--muted); padding: 30px; }
+  .voice { border-top: 1px solid var(--line); padding: 10px 18px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; background: var(--panel); }
+  .voice label { display: flex; align-items: center; gap: 6px; color: var(--text); }
+  .voice .ttl { font-weight: 600; }
+  .voice.off { opacity: .45; pointer-events: none; }
+  #boostVal { min-width: 46px; color: var(--muted); }
+  #testState { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -32,6 +39,16 @@
   </div>
 </header>
 <div class="grid" id="grid"><div class="empty">Loading…</div></div>
+<div class="voice" id="voice">
+  <span class="ttl">Voice</span>
+  <label title="Cleans up the microphone: removes rumble and background noise between words, makes speech clearer and evens out loud and quiet parts">Enhance <select id="voicePreset"></select></label>
+  <label title="Makes your voice louder. A limiter stops it from distorting.">Boost <input type="range" id="micBoost" min="0" max="18" step="1"> <span id="boostVal"></span></label>
+  <label title="Automatically raises quiet speech and lowers loud speech (automatic gain control)"><input type="checkbox" id="autoLevel"> Auto volume</label>
+  <button id="testMic" title="Records 5 seconds from your microphone so you can compare the original and enhanced sound">Test mic</button>
+  <button id="playRaw" class="hidden" title="Play the 5-second test without enhancement">▶ Original</button>
+  <button id="playFx" class="hidden" title="Play the 5-second test with the current settings">▶ Enhanced</button>
+  <span id="testState"></span>
+</div>
 <footer>
   <label><input type="checkbox" id="mic"> Microphone</label>
   <select id="micDevice" style="max-width:220px"></select>
@@ -42,6 +59,7 @@
   <button id="cancel">Cancel</button>
   <button class="primary" id="start" disabled>Start recording</button>
 </footer>
+<script src="voice.js"></script>
 <script src="picker.js"></script>
 </body>
 </html>

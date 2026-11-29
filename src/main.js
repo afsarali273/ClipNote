@@ -39,6 +39,9 @@ const DEFAULTS = {
   toolbarPos: null,
   mic: true,
   micDeviceId: 'default',
+  voicePreset: 'natural', // 'off' | 'natural' | 'studio' - see renderer/voice.js
+  micBoost: 0,            // extra dB on top of the preset (0..18), limited so it cannot clip
+  autoLevel: true,        // Chromium automatic gain control on the mic
   systemAudio: false,
   countdown: true,
   hideFromCapture: true,
@@ -218,7 +221,7 @@ function openPicker() {
     alwaysOnTop: true, webPreferences: baseWebPrefs()
   });
   pickerWin.setMenu(null);
-  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality']) });
+  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality', 'voicePreset', 'micBoost', 'autoLevel']) });
   pickerWin.loadURL(uiUrl('picker.html'));
   pickerWin.once('ready-to-show', () => pickerWin.show());
   pickerWin.on('closed', () => { pickerWin = null; });
@@ -533,6 +536,8 @@ function setupIpc() {
   });
   on('picker:start', (e, opts) => {
     settings.mic = !!opts.mic; settings.micDeviceId = opts.micDeviceId || 'default';
+    settings.voicePreset = ['off', 'natural', 'studio'].includes(opts.voicePreset) ? opts.voicePreset : 'natural';
+    settings.micBoost = Math.max(0, Math.min(18, Number(opts.micBoost) || 0)); settings.autoLevel = !!opts.autoLevel;
     settings.systemAudio = !!opts.systemAudio; settings.countdown = !!opts.countdown;
     settings.lastSourceType = opts.sourceType || 'screen';
     settings.recQuality = ['high', 'balanced', 'small'].includes(opts.quality) ? opts.quality : 'balanced'; saveSettings();
@@ -540,7 +545,7 @@ function setupIpc() {
     if (pickerWin) pickerWin.close();
     if (!toolbarWin) createToolbar();
     toolbarWin.showInactive();
-    toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown, quality: settings.recQuality });
+    toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown, quality: settings.recQuality, voicePreset: settings.voicePreset, micBoost: settings.micBoost, autoLevel: settings.autoLevel });
   });
   on('picker:cancel', () => pickerWin && pickerWin.close());
 

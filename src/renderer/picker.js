@@ -50,16 +50,78 @@ function start() {
   api.startRecording({
     sourceId: selected, sourceType: type,
     mic: $('mic').checked, micDeviceId: $('micDevice').value,
-    systemAudio: $('sys').checked, countdown: $('cd').checked, quality: $('q').value
+    systemAudio: $('sys').checked, countdown: $('cd').checked, quality: $('q').value, ...voiceOpts()
   });
 }
+
+// ------------------------------------------------------------- voice enhancer settings + mic test
+function voiceOpts() {
+  return { voicePreset: $('voicePreset').value, micBoost: Number($('micBoost').value) || 0, autoLevel: $('autoLevel').checked, micDeviceId: $('micDevice').value };
+}
+function updateVoiceUi() {
+  $('boostVal').textContent = '+' + $('micBoost').value + ' dB';
+  $('voice').classList.toggle('off', !$('mic').checked);
+  $('autoLevel').disabled = $('voicePreset').value === 'off';
+}
+Object.entries(VoiceFX.LABELS).forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; $('voicePreset').appendChild(o); });
+$('micBoost').oninput = updateVoiceUi;
+$('voicePreset').onchange = updateVoiceUi;
+
+const test = { raw: null, pre: null, ctx: null, playing: null };
+function stopPlayback() {
+  if (test.playing) { try { test.playing.stop(); } catch { } test.playing = null; }
+  if (test.ctx) { test.ctx.close().catch(() => { }); test.ctx = null; }
+}
+function recordStream(stream, ms) {
+  return new Promise((resolve) => {
+    const mr = new MediaRecorder(stream); const parts = [];
+    mr.ondataavailable = (e) => e.data && e.data.size && parts.push(e.data);
+    mr.onstop = () => resolve(new Blob(parts, { type: mr.mimeType }));
+    mr.start(); setTimeout(() => mr.stop(), ms);
+  });
+}
+$('testMic').onclick = async () => {
+  stopPlayback();
+  const o = voiceOpts(), streams = [];
+  $('testMic').disabled = true; $('playRaw').classList.add('hidden'); $('playFx').classList.add('hidden');
+  try {
+    // "Original" = microphone with all processing off; the second capture gets the same browser-side
+    // noise suppression / auto volume as a real recording, and the enhancer chain is applied on playback.
+    const raw = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: o.micDeviceId !== 'default' ? { exact: o.micDeviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    streams.push(raw);
+    let pre = raw;
+    try { pre = await navigator.mediaDevices.getUserMedia({ audio: VoiceFX.constraints(o) }); streams.push(pre); } catch { }
+    for (let i = 5; i > 0; i--) setTimeout(() => { $('testState').textContent = `Speak now… ${i}`; }, (5 - i) * 1000);
+    const [a, b] = await Promise.all([recordStream(raw, 5000), pre === raw ? null : recordStream(pre, 5000)]);
+    test.raw = a; test.pre = b || a;
+    $('testState').textContent = 'Compare:';
+    $('playRaw').classList.remove('hidden'); $('playFx').classList.remove('hidden');
+  } catch (e) {
+    $('testState').textContent = 'Microphone not available: ' + (e.message || e.name);
+  } finally {
+    streams.forEach(s => s.getTracks().forEach(t => t.stop()));
+    $('testMic').disabled = false;
+  }
+};
+async function play(blob, enhanced) {
+  stopPlayback();
+  const ctx = new AudioContext(); test.ctx = ctx;
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const out = enhanced ? (await VoiceFX.build(ctx, src, voiceOpts())).output : src; // uses the current settings
+  out.connect(ctx.destination);
+  src.onended = () => { if (test.playing === src) stopPlayback(); };
+  test.playing = src; src.start();
+}
+$('playRaw').onclick = () => test.raw && play(test.raw, false);
+$('playFx').onclick = () => test.pre && play(test.pre, true);
 
 $('tabScreen').onclick = () => { type = 'screen'; render(); };
 $('tabWindow').onclick = () => { type = 'window'; render(); };
 $('btnRefresh').onclick = load;
 $('cancel').onclick = () => api.cancelPicker();
 $('start').onclick = start;
-$('mic').onchange = () => { $('micDevice').disabled = !$('mic').checked; };
+$('mic').onchange = () => { $('micDevice').disabled = !$('mic').checked; updateVoiceUi(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.cancelPicker(); if (e.key === 'Enter') start(); });
 
 (async () => {
@@ -70,5 +132,9 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.cancel
   $('cd').checked = settings.countdown !== false;
   $('q').value = settings.recQuality || 'balanced';
   $('micDevice').disabled = !$('mic').checked;
+  $('voicePreset').value = VoiceFX.PRESETS[settings.voicePreset] !== undefined ? settings.voicePreset : 'natural';
+  $('micBoost').value = String(settings.micBoost || 0);
+  $('autoLevel').checked = settings.autoLevel !== false;
+  updateVoiceUi();
   await Promise.all([load(), loadMics(settings.micDeviceId)]);
 })();
