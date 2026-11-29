@@ -36,6 +36,16 @@ Windows 10 (2004+) or Windows 11, 64-bit.
 
 **Image editor** – same drawing tools plus crop, paste image from clipboard, **Copy** (`Ctrl+C`, paste straight into Jira/Teams/Slack/Outlook), **Save** (`Ctrl+S`, to `Pictures\ClipNote`).
 
+**QA session → Word report** – for manual test execution without stopping to edit. Click **QA** on the toolbar (or tray menu) → *Start new QA session*, choose the report title, tester, environment, screenshots per page (1–3) and where to save the `.docx`. From then on **Snip / Screen / `Ctrl+Alt+S` / `Ctrl+Alt+F` go straight into the Word file** instead of the image editor:
+- A small details window appears (test case, step, Pass/Fail/Blocked/Info, expected, actual, notes). The test case is remembered and the step number auto-increments. `Ctrl+Enter` saves, `Esc` discards, `Alt+1…4` sets the result.
+- **Page picker**: defaults to the last page; when that page is full a new page is created automatically; or click any page that still has room. 1–3 screenshots per page.
+- **Quick mode** (tick it in the details window or tray menu) skips the window entirely: the screenshot is auto-numbered and placed on the last page.
+- *Annotate first…* opens the image editor for a one-off markup, then **Add to Word**.
+- The report has a cover page with PASS/FAIL/BLOCKED totals and a results table, then evidence pages with header and page numbers. Undo last screenshot, change screenshots-per-page, open the document or end the session from the **QA** menu. Close Word while a capture is saved if the file is open there; ClipNote retries on the next capture.
+- Originals are kept in `<report>_files\`, and `<report>.clipnote-qa.json` lets you **Resume** the session later.
+
+**Smaller videos** – the recording picker has a *Quality* choice (High / Balanced / Small; Balanced is the default and roughly halves file size versus before, Small also drops to 20 fps and a lower audio bitrate). *Export video* in the editor has its own quality choice.
+
 Editor keys: `V` select · `A` arrow · `R` rect · `E` ellipse · `P` pen · `H` highlight · `B` blur · `T` text · `C` caption · `N` step · `I` image · `Z` zoom · `X` crop · `Del` delete · `Ctrl+D` duplicate · `Ctrl+Z/Y` undo/redo · `Shift` = straight lines/squares. Video: `Space` play · `,` `.` frame step · `[` `]` trim.
 
 Tray-icon menu: open folders, open an existing video/image to edit, change save folders, start with Windows, hide toolbar from recordings.

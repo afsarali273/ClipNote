@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>New QA session</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { padding: 18px 22px; overflow: auto; }
+  h1 { font-size: 17px; margin: 0 0 4px; } p.sub { margin: 0 0 14px; color: var(--muted); }
+  .f { display: flex; flex-direction: column; gap: 4px; margin-bottom: 11px; } .f input { width: 100%; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .seg { display: flex; gap: 6px; } .seg button { flex: 1; justify-content: center; }
+  .path { display: flex; gap: 6px; } .path input { flex: 1; user-select: text; }
+  .err { color: #fca5a5; min-height: 18px; margin: 4px 0; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .hint { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Start a QA session</h1>
+<p class="sub">Every screenshot you take goes straight into one Word report, so you can run the whole test without opening an editor.</p>
+<div class="f"><label for="title">Report title</label><input id="title" maxlength="120"></div>
+<div class="two">
+  <div class="f"><label for="tester">Tester</label><input id="tester" maxlength="80"></div>
+  <div class="f"><label for="env">Environment / build</label><input id="env" maxlength="120" placeholder="e.g. UAT, Chrome 131, build 2.4.1"></div>
+</div>
+<div class="f"><label>Screenshots per page</label>
+  <div class="seg" id="seg"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button></div>
+  <span class="hint">You can change this later; ClipNote re-flows the report.</span></div>
+<div class="f"><label for="file">Save report as</label>
+  <div class="path"><input id="file" spellcheck="false"><button id="browse">Browse…</button></div>
+  <span class="hint">Choose an existing ClipNote report to continue it. Screenshots are also kept next to it in a “_files” folder.</span></div>
+<div class="err" id="err"></div>
+<div class="foot"><button id="cancel">Cancel</button><button class="primary" id="start">Start session</button></div>
+<script src="qa-setup.js"></script>
+</body>
+</html>

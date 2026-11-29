@@ -184,7 +184,7 @@ async function exportVideo() {
   const octx = out.getContext('2d');
   const stream = out.captureStream(30);
   a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(3e6, EW * EH * 30 * 0.1))), audioBitsPerSecond: 128000 });
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(1e6, EW * EH * 30 * Number($('expQ').value || 0.05)))), audioBitsPerSecond: 96000 });
   const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 
   const modal = document.createElement('div'); modal.className = 'modal';

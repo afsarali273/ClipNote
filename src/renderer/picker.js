@@ -50,7 +50,7 @@ function start() {
   api.startRecording({
     sourceId: selected, sourceType: type,
     mic: $('mic').checked, micDeviceId: $('micDevice').value,
-    systemAudio: $('sys').checked, countdown: $('cd').checked
+    systemAudio: $('sys').checked, countdown: $('cd').checked, quality: $('q').value
   });
 }
 
@@ -68,6 +68,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.cancel
   $('mic').checked = settings.mic !== false;
   $('sys').checked = !!settings.systemAudio;
   $('cd').checked = settings.countdown !== false;
+  $('q').value = settings.recQuality || 'balanced';
   $('micDevice').disabled = !$('mic').checked;
   await Promise.all([load(), loadMics(settings.micDeviceId)]);
 })();
