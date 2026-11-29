@@ -152,11 +152,36 @@ Undo and redo are `Ctrl+Z` and `Ctrl+Y`.
 
 1. Click **● Record**.
 2. Choose **Entire screen** or **Application window**.
-3. Optional: turn on the microphone (with a live level meter and mute), system audio, and a 3-second countdown.
+3. Optional: turn on the microphone (with [voice enhancement](#voice-enhancement), a live level meter and mute), system audio, and a 3-second countdown.
 4. Pick a quality preset. **Balanced** is the default and produces files about half the size of the old setting.
 5. Click **Start recording**. Pause and resume as often as you like. The toolbar is hidden from the recording.
    ![Toolbar while recording](docs/images/toolbar-recording.png)
 6. Click **Stop**. The recording is saved as an MP4 in `Videos\ClipNote`, and the video editor opens.
+
+### Voice enhancement
+
+The **Voice** row in the recording setup cleans up your microphone while you record. Everything is processed on your computer.
+
+| Setting | What it does |
+|---|---|
+| **Enhance** | **Natural** (default): removes low rumble, turns down background noise between words, makes speech clearer and evens out loud and quiet parts. **Studio**: the same with stronger noise reduction and a louder, broadcast-style sound. **Off**: the raw microphone. Background-noise suppression and echo cancellation are on in every mode. |
+| **Boost** | Makes your voice louder by up to +18 dB. A limiter stops it from distorting. |
+| **Auto volume** | Raises quiet speech and lowers loud speech automatically. |
+| **Test mic** | Records 5 seconds, then lets you play **Original** and **Enhanced** to compare. Enhanced playback uses the current settings, so you can change them and listen again. |
+
+The level meter on the toolbar shows the enhanced level.
+
+**After recording**, the video editor has the same controls in the bar under the video. They apply to playback (so you hear the result straight away) and to the exported video, and are saved with your other edits:
+
+| Control | What it does |
+|---|---|
+| **Voice** | Off (as recorded), Natural or Studio. Off is the default, because recordings made with Enhance on are already processed. |
+| **Volume** | −20 to +18 dB, with a limiter so it cannot distort. |
+| **Normalize** | Measures the speech in the trimmed part of the recording and sets Volume so it plays at a consistent, comfortable level. |
+| **No audio** | Exports the video without sound. |
+| **Mute** | Silences your speakers while editing. It does not affect the export. |
+
+The editor cannot add the background-noise suppression that runs while recording. For the cleanest sound, record with Enhance on.
 
 ### Video editor
 

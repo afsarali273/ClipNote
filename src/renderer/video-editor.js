@@ -4,7 +4,8 @@ const $ = (id) => document.getElementById(id);
 const video = $('video'), cv = $('cv'), ctx = cv.getContext('2d');
 let W = 16, H = 9, duration = 0, trimStart = 0, trimEnd = 0;
 let ann, props, rail, view = 1, fitMode = true, init = {}, dirty = true, exporting = false;
-let audio = null; // { ctx, src, preview, dest }
+let audio = null; // { ac, src, fxIn, fxOut, preview, dest, ready }
+const voice = { preset: 'off', volume: 0, noAudio: false }; // saved in the project file
 const FRAME = 1 / 30;
 const BAR_COLORS = { rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
 
@@ -35,14 +36,72 @@ function applyView() {
 function zoomBy(f) { fitMode = false; view *= f; applyView(); }
 
 // ------------------------------------------------------------------ audio graph
+// video -> fxIn -> [voice chain, see voice.js] -> fxOut -> preview (speakers) + dest (export)
 function ensureAudio() {
   if (audio) return audio;
   const ac = new AudioContext();
   const src = ac.createMediaElementSource(video);
+  const fxIn = ac.createGain(), fxOut = ac.createGain();
   const preview = ac.createGain(); const dest = ac.createMediaStreamDestination();
-  src.connect(preview); preview.connect(ac.destination); src.connect(dest);
+  src.connect(fxIn); fxIn.connect(fxOut); fxOut.connect(preview); preview.connect(ac.destination); fxOut.connect(dest);
+  // fxIn -> fxOut is the direct path until the voice chain is built
   preview.gain.value = $('mute').checked ? 0 : 1;
-  audio = { ac, src, preview, dest }; return audio;
+  audio = { ac, src, fxIn, fxOut, preview, dest, chain: null, ready: Promise.resolve() };
+  applyVoice();
+  return audio;
+}
+// (Re)build the voice chain with the current settings. Playback keeps running; export waits on audio.ready.
+let voiceSeq = 0;
+function applyVoice() {
+  if (!audio) return;
+  const seq = ++voiceSeq, a = audio;
+  a.ready = (async () => {
+    const built = await VoiceFX.build(a.ac, a.fxIn, { voicePreset: voice.preset, micBoost: voice.volume, autoLevel: false });
+    if (seq !== voiceSeq) { try { a.fxIn.disconnect(built.first); } catch { } built.output.disconnect(); return; } // superseded by a newer change
+    if (a.chain) { try { a.fxIn.disconnect(a.chain.first); } catch { } a.chain.output.disconnect(); } // detach the old chain
+    else { try { a.fxIn.disconnect(a.fxOut); } catch { } } // or the fallback direct path
+    built.output.connect(a.fxOut); a.chain = built;
+  })().catch((e) => { console.warn('voice chain failed', e); a.fxIn.connect(a.fxOut); });
+}
+function voiceUi() {
+  $('vPreset').value = voice.preset; $('vVol').value = String(voice.volume); $('vNoAudio').checked = voice.noAudio;
+  $('vVolVal').textContent = (voice.volume > 0 ? '+' : '') + voice.volume + ' dB';
+  $('audioCtl').classList.toggle('off', voice.noAudio);
+}
+function setVoice(patch) { Object.assign(voice, patch); voiceUi(); applyVoice(); saveSoon(); }
+
+// Normalize: render the (trimmed) audio through the current chain offline, measure the speech level
+// (blocks quieter than -50 dBFS are ignored, so pauses don't count) and set the volume to hit TARGET_DB.
+const TARGET_DB = -18;
+async function normalize() {
+  const btn = $('vNorm'); if (btn.disabled) return;
+  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Analysing…';
+  try {
+    const data = await (await fetch(init.mediaUrl)).arrayBuffer();
+    const decoded = await new AudioContext().decodeAudioData(data);
+    const sr = decoded.sampleRate, start = Math.floor(trimStart * sr);
+    const len = Math.min(Math.floor((trimEnd - trimStart) * sr), decoded.length - start, sr * 60 * 20); // first 20 min is plenty
+    if (len <= sr * 0.5) throw new Error('recording is too short');
+    const off = new OfflineAudioContext(1, len, sr);
+    const buf = off.createBuffer(decoded.numberOfChannels, len, sr);
+    for (let c = 0; c < decoded.numberOfChannels; c++) buf.copyToChannel(decoded.getChannelData(c).subarray(start, start + len), c);
+    const s = off.createBufferSource(); s.buffer = buf;
+    const chain = await VoiceFX.build(off, s, { voicePreset: voice.preset, micBoost: 0 });
+    chain.output.connect(off.destination); s.start();
+    const out = (await off.startRendering()).getChannelData(0);
+    const block = Math.floor(sr * 0.4), levels = [];
+    for (let i = 0; i + block <= out.length; i += block) {
+      let e = 0; for (let j = i; j < i + block; j++) e += out[j] * out[j];
+      const db = 10 * Math.log10(e / block + 1e-12); if (db > -50) levels.push(db);
+    }
+    if (!levels.length) { UI.toast('No speech found to normalize'); return; }
+    const mean = 10 * Math.log10(levels.reduce((x, d) => x + Math.pow(10, d / 10), 0) / levels.length);
+    const vol = Math.max(-20, Math.min(18, Math.round(TARGET_DB - mean)));
+    setVoice({ volume: vol });
+    UI.toast(`Volume set to ${vol > 0 ? '+' : ''}${vol} dB for a consistent level`);
+  } catch (e) {
+    UI.toast('Could not analyse the audio: ' + (e.message || e), 4000);
+  } finally { btn.disabled = false; btn.textContent = label; }
 }
 
 // ------------------------------------------------------------------ transport
@@ -157,7 +216,7 @@ let saveT = null;
 function saveSoon() {
   clearTimeout(saveT); $('saveState').textContent = 'Saving…';
   saveT = setTimeout(async () => {
-    const ok = await api.saveProject({ videoPath: init.path, data: { version: 1, objects: ann.objects, trimStart, trimEnd } }).catch(() => false);
+    const ok = await api.saveProject({ videoPath: init.path, data: { version: 1, objects: ann.objects, trimStart, trimEnd, voice } }).catch(() => false);
     $('saveState').textContent = ok ? 'Edits saved' : 'Could not save edits';
   }, 700);
 }
@@ -177,13 +236,14 @@ async function exportVideo() {
 
   exporting = true; video.pause(); ann.select(null);
   const a = ensureAudio(); if (a.ac.state === 'suspended') await a.ac.resume();
+  await a.ready; // voice chain in place before recording starts
   a.preview.gain.value = 0;
 
   const EW = W - (W % 2), EH = H - (H % 2);
   const out = document.createElement('canvas'); out.width = EW; out.height = EH;
   const octx = out.getContext('2d');
   const stream = out.captureStream(30);
-  a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  if (!voice.noAudio) a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(1e6, EW * EH * 30 * Number($('expQ').value || 0.05)))), audioBitsPerSecond: 96000 });
   const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 
@@ -277,6 +337,14 @@ function onDuration(d) {
     if (project.trimEnd > 0) { trimStart = project.trimStart || 0; trimEnd = Math.min(duration, project.trimEnd); }
     $('saveState').textContent = 'Edits restored';
   }
+  if (project && project.voice) Object.assign(voice, {
+    preset: VoiceFX.PRESETS[project.voice.preset] !== undefined ? project.voice.preset : 'off',
+    volume: Math.max(-20, Math.min(18, Number(project.voice.volume) || 0)), noAudio: !!project.voice.noAudio
+  });
+  // Default is Off: enhancing a recording that was already enhanced while recording makes it sound over-processed.
+  Object.entries(VoiceFX.LABELS).forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = v === 'off' ? 'Off (as recorded)' : l; $('vPreset').appendChild(o); });
+  if (init.recordedVoice && init.recordedVoice !== 'off') $('vPreset').title = `This recording was already enhanced while recording (${init.recordedVoice}). Adding more is usually not needed.`;
+  voiceUi();
   rail = UI.buildToolRail($('rail'), ['select', '|', 'caption', 'text', 'arrow', 'rect', 'ellipse', 'pen', 'highlight', 'step', 'blur', 'image', '|', 'zoom'], pickTool);
   rail.setActive('select');
   props = UI.buildProps($('props'), ann, {
@@ -297,6 +365,11 @@ $('fwd').onclick = () => { video.pause(); seek(now() + FRAME); };
 $('trimIn').onclick = () => { trimStart = Math.min(now(), trimEnd - 0.2); buildRuler(); saveSoon(); };
 $('trimOut').onclick = () => { trimEnd = Math.max(now(), trimStart + 0.2); buildRuler(); saveSoon(); };
 $('trimReset').onclick = () => { trimStart = 0; trimEnd = duration; buildRuler(); saveSoon(); };
+$('vPreset').onchange = () => setVoice({ preset: $('vPreset').value });
+$('vVol').oninput = () => { voice.volume = Number($('vVol').value) || 0; voiceUi(); if (audio && audio.chain) audio.chain.setBoost(voice.volume); };
+$('vVol').onchange = () => setVoice({ volume: Number($('vVol').value) || 0 });
+$('vNoAudio').onchange = () => setVoice({ noAudio: $('vNoAudio').checked });
+$('vNorm').onclick = normalize;
 $('mute').onchange = () => { if (audio) audio.preview.gain.value = $('mute').checked ? 0 : 1; };
 $('undo').onclick = () => ann.undo();
 $('redo').onclick = () => ann.redo();

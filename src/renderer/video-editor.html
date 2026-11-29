@@ -9,7 +9,8 @@
 <style>
   body { grid-template-rows: auto 1fr auto; }
   .bottom { grid-column: 1 / -1; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 12px 10px; }
-  .transport { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .transport { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .transport button, .transport label { white-space: nowrap; }
   .transport .time { font: 13px "Cascadia Mono", Consolas, monospace; min-width: 150px; color: var(--muted); }
   .transport .time b { color: var(--text); font-weight: 600; }
   .tl { position: relative; user-select: none; }
@@ -32,6 +33,11 @@
   .modal .prog { height: 8px; background: #111; border-radius: 4px; overflow: hidden; margin: 12px 0; }
   .modal .prog i { display: block; height: 100%; width: 0; background: var(--accent); }
   .loading { position: absolute; color: var(--muted); }
+  .audioctl { display: flex; align-items: center; gap: 6px; }
+  .audioctl .lbl { color: var(--muted); }
+  .audioctl .val { min-width: 44px; color: var(--muted); font-size: 12px; }
+  .audioctl input[type=range] { width: 110px; }
+  .audioctl.off > :not(label) { opacity: .4; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -62,12 +68,21 @@
     <button id="back" title="Back 1 frame ( , )">‹</button>
     <button id="fwd" title="Forward 1 frame ( . )">›</button>
     <div class="time" id="time"><b>0:00.0</b> / 0:00.0</div>
+    <label class="row" title="Silence the speakers while editing (does not affect the export)"><input type="checkbox" id="mute"> Mute</label>
     <div class="vsep"></div>
     <button id="trimIn" title="Trim: start here ( [ )" data-icon="scissors">Start here</button>
     <button id="trimOut" title="Trim: end here ( ] )" data-icon="scissors">End here</button>
     <button id="trimReset" title="Clear trim">Clear trim</button>
     <div class="grow" style="flex:1"></div>
-    <label class="row"><input type="checkbox" id="mute"> Mute preview</label>
+    <div class="audioctl" id="audioCtl">
+      <span class="lbl" title="Clean up and level the voice in this recording. Applies to playback and to the exported video.">Voice</span>
+      <select id="vPreset" title="Voice enhancement for the export"></select>
+      <span class="lbl">Volume</span>
+      <input type="range" id="vVol" min="-20" max="18" step="1" value="0" title="Make the audio quieter or louder (a limiter prevents distortion)">
+      <span id="vVolVal" class="val">0 dB</span>
+      <button id="vNorm" title="Analyse the recording and set the volume so speech reaches a consistent, comfortable level">Normalize</button>
+      <label class="row" title="Export the video without any sound"><input type="checkbox" id="vNoAudio"> No audio</label>
+    </div>
   </div>
   <div class="tl" id="tl">
     <div class="ruler" id="ruler"></div>
@@ -79,6 +94,7 @@
 <script src="icons.js"></script>
 <script src="annotate.js"></script>
 <script src="ui-shared.js"></script>
+<script src="voice.js"></script>
 <script src="video-editor.js"></script>
 </body>
 </html>
