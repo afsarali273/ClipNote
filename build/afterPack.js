@@ -1,6 +1,15 @@
-// Sets the Windows .exe icon and version info without needing Wine (pure-JS resource editor).
+// Windows: sets the .exe icon and version info without needing Wine (pure-JS resource editor).
+// macOS: when no Developer ID certificate is configured, ad-hoc signs the app so the arm64 build launches
+// (Apple Silicon refuses completely unsigned binaries). Real signing (CSC_LINK / CSC_NAME) replaces this.
 const fs = require('fs'); const path = require('path');
 exports.default = async function (ctx) {
+  if (ctx.electronPlatformName === 'darwin') {
+    if (process.env.CSC_LINK || process.env.CSC_NAME) return; // electron-builder signs with the real identity
+    const appPath = path.join(ctx.appOutDir, `${ctx.packager.appInfo.productFilename}.app`);
+    require('child_process').execFileSync('codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'inherit' });
+    console.log('  • ad-hoc signed', appPath);
+    return;
+  }
   if (ctx.electronPlatformName !== 'win32') return;
   const ResEdit = await import('resedit');
   const R = ResEdit.default || ResEdit;

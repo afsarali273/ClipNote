@@ -1,18 +1,18 @@
 # ClipNote
 
-**A small, local-only screen recorder and screenshot annotator for Windows.**
+**A small, local-only screen recorder and screenshot annotator for Windows and macOS.**
 Built for software engineers and QA to capture bugs quickly, without sending anything anywhere.
 
 ![ClipNote toolbar](docs/images/toolbar.png)
 
-> ✅ No network access, no telemetry, no account. Everything stays on your PC.
+> ✅ No network access, no telemetry, no account. Everything stays on your computer.
 
 ---
 
 ## Contents
 
 - [Features](#features)
-- [Install](#install)
+- [Install](#install) (Windows, macOS)
 - [Quick start](#quick-start)
 - [Toolbar](#toolbar)
 - [Screenshots and the image editor](#screenshots-and-the-image-editor)
@@ -29,7 +29,7 @@ Built for software engineers and QA to capture bugs quickly, without sending any
 
 | | |
 |---|---|
-| 🎥 **Record** | Full screen or a single app window, with optional mic and system audio |
+| 🎥 **Record** | Full screen or a single app window, with optional mic (and system audio on Windows) |
 | ✂️ **Snip** | Region screenshot, straight into the annotator |
 | 🖥️ **Screen** | Full-screen screenshot in one click |
 | 🖍️ **Annotate** | Arrows, boxes, text, pen, highlighter, blur, numbered steps, crop |
@@ -40,7 +40,9 @@ Built for software engineers and QA to capture bugs quickly, without sending any
 
 ## Install
 
-ClipNote is distributed in two forms. Pick whichever suits your machine.
+ClipNote runs on **Windows** and **macOS**. Pick the section for your system.
+
+### Windows
 
 | Option | File | When to use |
 |---|---|---|
@@ -49,13 +51,13 @@ ClipNote is distributed in two forms. Pick whichever suits your machine.
 
 **Requirements:** Windows 10 (2004 or later) or Windows 11, 64-bit. No admin rights needed.
 
-### Installer
+#### Installer
 
 1. Download `ClipNote-Setup-1.0.0.exe` from the [latest release](https://github.com/afsarali273/ScreenRecord/releases).
 2. Double-click it and follow the prompts.
 3. Tick **Start ClipNote now** on the last page.
 
-### Portable
+#### Portable
 
 1. Download `ClipNote-1.0.0-x64.zip`.
 2. Unzip it to a folder you can write to, for example `%LOCALAPPDATA%\ClipNote`.
@@ -63,14 +65,54 @@ ClipNote is distributed in two forms. Pick whichever suits your machine.
 
 To remove the portable version, delete the folder. Recordings and screenshots in `Videos\ClipNote` and `Pictures\ClipNote` are kept.
 
+### macOS
+
+| File | Mac |
+|---|---|
+| `ClipNote-1.0.0-mac-arm64.dmg` | Apple Silicon (M1 and later) |
+| `ClipNote-1.0.0-mac-x64.dmg` | Intel |
+
+Matching `.zip` files are also published if you prefer not to use a disk image. **Requirements:** macOS 12 Monterey or later.
+
+1. Download the `.dmg` for your Mac from the [latest release](https://github.com/afsarali273/ScreenRecord/releases) (or from the **ClipNote-macOS-dmg** artifact of a CI run).
+2. Open it and drag **ClipNote** onto **Applications**.
+3. Open ClipNote from Applications. The ClipNote icon appears in the menu bar and the toolbar floats at the top of the screen.
+
+**First launch (unsigned build).** The builds are not notarized, so Gatekeeper blocks the first launch ("ClipNote can't be opened because Apple cannot check it for malicious software", or "ClipNote is damaged").
+
+- Try to open ClipNote once, then go to **System Settings → Privacy & Security**, scroll to the Security section and click **Open Anyway** next to ClipNote. Confirm with your password.
+- Or, in Terminal, remove the quarantine flag once (adjust the path if you installed elsewhere):
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/ClipNote.app
+  ```
+
+**Permissions.** macOS asks before an app can record the screen or the microphone. In **System Settings → Privacy & Security**:
+
+| Permission | Needed for | Where |
+|---|---|---|
+| **Screen & System Audio Recording** | Recordings and screenshots | Switch **ClipNote** on, then quit and reopen ClipNote |
+| **Microphone** | Voice-over in recordings | Switch **ClipNote** on (asked on first use) |
+
+If a permission is missing, ClipNote shows a message with an **Open System Settings** button. Without Screen Recording permission, captures show only the wallpaper.
+
+Recordings go to `~/Movies/ClipNote`, screenshots to `~/Pictures/ClipNote` and QA reports to `~/Documents/ClipNote`.
+
+**macOS differences**
+
+- Use the **menu-bar icon** for the menu; click it to open. The Dock icon and menu-bar icon both bring the toolbar back.
+- **System audio** capture is not available on macOS, so that option is hidden. The microphone works.
+- Global shortcuts use **Ctrl+Option** instead of Ctrl+Alt (see [Keyboard shortcuts](#keyboard-shortcuts)). In the editors use **Cmd** instead of Ctrl.
+- The toolbar stays visible in screen recordings on macOS (the system capture APIs ignore the hide setting), so drag it out of the way. For screenshots, ClipNote still hides it automatically.
+
 ---
 
 ## Quick start
 
 1. **Launch ClipNote.** The floating toolbar appears at the top of your screen.
-2. **Press `Ctrl+Alt+S`** and drag over any area to take a screenshot.
+2. **Press `Ctrl+Alt+S`** (`Ctrl+Option+S` on macOS) and drag over any area to take a screenshot.
 3. **Annotate** it in the editor that opens: pick a tool on the left and draw.
-4. **Press `Ctrl+C`** to copy it, then paste into Jira, Teams, Slack, or email.
+4. **Press `Ctrl+C`** (`Cmd+C` on macOS) to copy it, then paste into Jira, Teams, Slack, or email.
 
 That's the whole loop. Everything else below is optional.
 
@@ -233,8 +275,8 @@ Open **⋯** on the toolbar.
 | Visible buttons | ⋯ → Toolbar style → Customize buttons | Show or hide Record, Snip, Screen, QA. At least one stays on. |
 | Recordings folder | ⋯ → Change recordings folder… | Any folder |
 | Screenshots folder | ⋯ → Change screenshots folder… | Any folder |
-| Hide toolbar from recordings | ⋯ → Hide toolbar from recordings | On by default |
-| Start with Windows | ⋯ → Start with Windows | Tick to launch ClipNote at sign-in |
+| Hide toolbar from recordings | ⋯ → Hide toolbar from recordings | On by default (Windows only; see macOS notes) |
+| Start at sign-in | ⋯ → Start with Windows (Start at login on macOS) | Tick to launch ClipNote at sign-in |
 
 ---
 
@@ -242,12 +284,14 @@ Open **⋯** on the toolbar.
 
 **Global** (work from any window):
 
-| Shortcut | Action |
-|---|---|
-| `Ctrl+Alt+R` | Start or stop recording |
-| `Ctrl+Alt+P` | Pause or resume recording |
-| `Ctrl+Alt+S` | Region screenshot |
-| `Ctrl+Alt+F` | Full-screen screenshot |
+| Windows | macOS | Action |
+|---|---|---|
+| `Ctrl+Alt+R` | `Ctrl+Option+R` | Start or stop recording |
+| `Ctrl+Alt+P` | `Ctrl+Option+P` | Pause or resume recording |
+| `Ctrl+Alt+S` | `Ctrl+Option+S` | Region screenshot |
+| `Ctrl+Alt+F` | `Ctrl+Option+F` | Full-screen screenshot |
+
+In the editors, macOS uses `Cmd` wherever Windows uses `Ctrl`.
 
 **Image editor:** `V` select · `A` arrow · `R` rectangle · `E` ellipse · `P` pen · `H` highlight · `B` blur · `T` text · `C` caption · `N` step · `I` image · `Z` zoom · `X` crop · `Del` delete · `Ctrl+D` duplicate · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Shift` straight lines and squares · `Ctrl+C` copy · `Ctrl+S` save
 
@@ -259,7 +303,7 @@ Open **⋯** on the toolbar.
 
 You need **Node.js 20+** (22 LTS recommended) and Git. No admin rights are needed.
 
-### One command (recommended)
+### Windows: one command (recommended)
 
 ```powershell
 git clone https://github.com/afsarali273/ScreenRecord.git
@@ -274,7 +318,7 @@ Output goes to `dist\`:
 | `ClipNote-Setup-1.0.0.exe` | Installer (no admin) |
 | `ClipNote-1.0.0-x64.zip` | Portable build |
 
-### Manual steps
+### Manual steps (Windows)
 
 ```powershell
 npm ci                 # install exact dependencies from package-lock.json
@@ -282,23 +326,44 @@ npm start              # run from source for development
 npm run dist           # build installer and zip into dist\
 ```
 
+### macOS
+
+Build on a Mac (macOS cannot be built from Windows). You need Node.js 20+ and Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+git clone https://github.com/afsarali273/ScreenRecord.git
+cd ScreenRecord
+npm ci
+npm start              # run from source (grant Screen Recording to your terminal/Electron when asked)
+npm run dist:mac       # builds dmg + zip for arm64 and x64 into dist/
+```
+
+| File | Use |
+|---|---|
+| `ClipNote-1.0.0-mac-arm64.dmg` / `.zip` | Apple Silicon |
+| `ClipNote-1.0.0-mac-x64.dmg` / `.zip` | Intel |
+
+The app is ad-hoc signed so it launches on Apple Silicon, but it is not notarized (see [First launch](#macos)). The icon files can be regenerated with `node scripts/make-mac-assets.js`.
+
 ### GitHub Actions
 
-The workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) builds on a Windows runner.
+The workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) builds on a Windows runner and a macOS runner.
 
-- **Every push or pull request to `main`:** builds both files and uploads them as two separate artifacts, `ClipNote-Installer` and `ClipNote-Portable`. Download only the one you need from the run's **Artifacts** section. Artifacts are kept for 30 days.
-- **Release:** push a version tag to create a GitHub Release with both files attached.
+- **Every push or pull request to `main`:** builds every file and uploads separate artifacts: `ClipNote-Installer` and `ClipNote-Portable` (Windows), `ClipNote-macOS-dmg` and `ClipNote-macOS-zip` (macOS, both architectures). Download only the one you need from the run's **Artifacts** section. Artifacts are kept for 30 days.
+- **Release:** push a version tag to create a GitHub Release with all Windows and macOS files attached.
 
   ```
   git tag v1.0.0
   git push origin v1.0.0
   ```
 
-- **Manual run:** Actions tab → *Build Windows* → *Run workflow*.
+- **Manual run:** Actions tab → *Build* → *Run workflow*.
 
 ### Code signing (optional, recommended for IT)
 
 Unsigned builds trigger SmartScreen warnings. To sign them, add your company certificate as a base64 `.pfx`, set `"signAndEditExecutable": true` under `build.win` in `package.json`, and add the repository secrets `CSC_LINK` (base64 of the `.pfx`) and `CSC_KEY_PASSWORD`. Pass them to the build step in the workflow with `env:`.
+
+For macOS, add a Developer ID Application certificate as `CSC_LINK` / `CSC_KEY_PASSWORD` to the macOS job (electron-builder then signs with the hardened runtime and the entitlements in `build/entitlements.mac.plist`), and configure notarization (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) to remove the Gatekeeper first-launch step.
 
 ---
 
@@ -310,6 +375,10 @@ Unsigned builds trigger SmartScreen warnings. To sign them, add your company cer
 | `build-windows.ps1` is blocked by policy | `powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1` |
 | The installer is blocked by your company | Use the portable zip, or ask IT to allow-list the signed publisher. |
 | SmartScreen warns about the installer | Click **More info → Run anyway**, or use the signed build. |
+| macOS: "ClipNote is damaged" or "cannot be opened" | Use **Open Anyway** in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/ClipNote.app`. |
+| macOS: recordings or screenshots show only the wallpaper | Enable ClipNote under System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen ClipNote. |
+| macOS: no voice in recordings | Enable ClipNote under Privacy & Security → Microphone. |
+| macOS: a global shortcut does nothing | Another app may own that key. Use the menu-bar icon or toolbar instead. |
 | Copy or Paste does nothing | Update to the latest release. Clipboard errors now show a message instead of failing silently. |
 
 For the security summary for your IT team, see [IT-APPROVAL.md](IT-APPROVAL.md).
