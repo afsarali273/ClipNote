@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>New recording</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  header { padding: 14px 18px 6px; }
+  h1 { font-size: 17px; margin: 0 0 8px; font-weight: 600; }
+  .tabs { display: flex; gap: 6px; }
+  .grid { flex: 1; overflow: auto; padding: 12px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-content: start; }
+  .src { background: var(--panel); border: 2px solid transparent; border-radius: 8px; padding: 8px; cursor: pointer; }
+  .src:hover { border-color: #4b5563; }
+  .src.sel { border-color: var(--accent); background: #1e2a44; }
+  .src .th { aspect-ratio: 16/9; background: #111 center/contain no-repeat; border-radius: 4px; }
+  .src .nm { margin-top: 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  footer { border-top: 1px solid var(--line); padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; background: var(--panel); }
+  footer label { display: flex; align-items: center; gap: 6px; color: var(--text); }
+  .grow { flex: 1; }
+  .empty { color: var(--muted); padding: 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>What do you want to record?</h1>
+  <div class="tabs">
+    <button id="tabScreen" class="active">Entire screen</button>
+    <button id="tabWindow">Application window</button>
+    <button id="btnRefresh" title="Refresh list">Refresh</button>
+  </div>
+</header>
+<div class="grid" id="grid"><div class="empty">Loading…</div></div>
+<footer>
+  <label><input type="checkbox" id="mic"> Microphone</label>
+  <select id="micDevice" style="max-width:220px"></select>
+  <label title="Records what you hear (app sounds). Windows only."><input type="checkbox" id="sys"> System audio</label>
+  <label><input type="checkbox" id="cd"> 3-second countdown</label>
+  <div class="grow"></div>
+  <button id="cancel">Cancel</button>
+  <button class="primary" id="start" disabled>Start recording</button>
+</footer>
+<script src="picker.js"></script>
+</body>
+</html>

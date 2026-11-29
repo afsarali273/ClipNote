@@ -1,0 +1,46 @@
+'use strict';
+// Narrow, explicit bridge between the UI pages and the main process.
+const { contextBridge, ipcRenderer } = require('electron');
+
+const listen = (ch) => (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on(ch, h); return () => ipcRenderer.removeListener(ch, h); };
+
+contextBridge.exposeInMainWorld('api', {
+  getInit: () => ipcRenderer.invoke('init:get'),
+
+  // toolbar
+  toolbarMenu: () => ipcRenderer.send('toolbar:menu'),
+  record: () => ipcRenderer.send('toolbar:record'),
+  screenshotRegion: () => ipcRenderer.send('toolbar:region'),
+  screenshotFull: () => ipcRenderer.send('toolbar:full'),
+  hideToolbar: () => ipcRenderer.send('toolbar:hide'),
+  resizeToolbar: (w) => ipcRenderer.send('toolbar:resize', w),
+  onRecBegin: listen('rec:begin'),
+  onRecCommand: listen('rec:command'),
+
+  // picker
+  listSources: () => ipcRenderer.invoke('sources:list'),
+  startRecording: (opts) => ipcRenderer.send('picker:start', opts),
+  cancelPicker: () => ipcRenderer.send('picker:cancel'),
+
+  // recording stream
+  recOpen: (ext) => ipcRenderer.invoke('rec:open', ext),
+  recChunk: (buf) => ipcRenderer.send('rec:chunk', buf),
+  recState: (s) => ipcRenderer.send('rec:state', s),
+  recFinish: (o) => ipcRenderer.invoke('rec:finish', o),
+
+  // snip
+  snipDone: (dataUrl) => ipcRenderer.send('snip:done', dataUrl),
+
+  // editors
+  copyImage: (buf) => ipcRenderer.invoke('image:copy', buf),
+  saveImage: (o) => ipcRenderer.invoke('image:save', o),
+  pickImage: () => ipcRenderer.invoke('image:pick'),
+  clipboardImage: () => ipcRenderer.invoke('clipboard:image'),
+  openImageEditor: (dataUrl, name) => ipcRenderer.send('editor:openImage', dataUrl, name),
+  exportPath: (o) => ipcRenderer.invoke('video:exportPath', o),
+  writeVideo: (o) => ipcRenderer.invoke('video:write', o),
+  loadProject: (p) => ipcRenderer.invoke('project:load', p),
+  saveProject: (o) => ipcRenderer.invoke('project:save', o),
+  showInFolder: (f) => ipcRenderer.send('shell:show', f),
+  openPath: (f) => ipcRenderer.send('shell:openPath', f)
+});

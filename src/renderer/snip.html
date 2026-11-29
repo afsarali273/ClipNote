@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Snip</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; cursor: crosshair; background: #000; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  .hint { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: rgba(20,20,24,.9); color: #eee; font: 13px "Segoe UI"; padding: 8px 14px; border-radius: 8px; border: 1px solid #444; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hint" id="hint">Drag to select an area · Click for full screen · Esc to cancel</div>
+<script src="snip.js"></script>
+</body>
+</html>

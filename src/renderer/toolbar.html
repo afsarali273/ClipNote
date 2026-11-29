@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:">
+<title>ClipNote</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  html, body { background: transparent; overflow: hidden; }
+  .pill { position: absolute; inset: 6px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px; background: rgba(28,30,36,.96); border: 1px solid #3a3f4b; border-radius: 26px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  .grip { -webkit-app-region: drag; width: 22px; height: 40px; display: flex; align-items: center; justify-content: center; color: #6b7280; cursor: move; }
+  .pill button { -webkit-app-region: no-drag; background: transparent; border: none; border-radius: 18px; padding: 7px 10px; height: 38px; }
+  .pill button:hover { background: #343a46; }
+  .pill button.rec { color: var(--rec); font-weight: 600; }
+  .pill button.rec span { color: var(--text); }
+  .pill button.stop { background: var(--rec); color: #fff; }
+  .pill button.stop:hover { background: #dc2626; }
+  .sep { width: 1px; height: 24px; background: #3a3f4b; margin: 0 2px; }
+  .timer { font: 600 15px/1 "Cascadia Mono", Consolas, monospace; min-width: 64px; display: flex; align-items: center; gap: 6px; -webkit-app-region: drag; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: blink 1s infinite; }
+  .paused .dot { background: var(--warn); animation: none; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .countdown { font: 700 22px/1 "Segoe UI"; flex: 1; text-align: center; -webkit-app-region: drag; }
+  .hidden { display: none !important; }
+  .level { width: 40px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+  .level i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s; }
+  .err { color: #fca5a5; flex: 1; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; -webkit-app-region: drag; }
+</style>
+</head>
+<body>
+<div class="pill" id="pill">
+  <div class="grip" title="Drag to move" data-icon="grip"></div>
+
+  <div id="idle" class="row" style="gap:2px">
+    <button class="rec" id="btnRecord" title="Record screen (Ctrl+Alt+R)" data-icon="record"><span>Record</span></button>
+    <div class="sep"></div>
+    <button id="btnRegion" title="Region screenshot (Ctrl+Alt+S)" data-icon="region"><span>Snip</span></button>
+    <button id="btnFull" title="Full-screen screenshot (Ctrl+Alt+F)" data-icon="monitor"><span>Screen</span></button>
+    <div class="sep"></div>
+    <button id="btnMenu" title="More" data-icon="more"></button>
+    <button id="btnHide" title="Hide to tray (click tray icon to bring back)" data-icon="close"></button>
+  </div>
+
+  <div id="countdown" class="countdown hidden">Recording in 3…</div>
+
+  <div id="recording" class="row hidden" style="gap:2px">
+    <div class="timer" id="timer"><div class="dot"></div><span id="time">00:00</span></div>
+    <button id="btnPause" title="Pause / resume (Ctrl+Alt+P)" data-icon="pause"><span id="pauseLbl">Pause</span></button>
+    <button id="btnMic" title="Mute / unmute microphone" data-icon="mic"></button>
+    <div class="level" id="level" title="Microphone level"><i></i></div>
+    <button class="stop" id="btnStop" title="Stop and open editor (Ctrl+Alt+R)" data-icon="stop"><span>Stop</span></button>
+    <button id="btnDiscard" title="Discard recording" data-icon="trash"></button>
+  </div>
+
+  <div id="error" class="err hidden"></div>
+</div>
+<script src="icons.js"></script>
+<script src="toolbar.js"></script>
+</body>
+</html>

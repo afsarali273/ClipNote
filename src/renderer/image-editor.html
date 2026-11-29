@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:">
+<title>ClipNote – Image editor</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="title" id="title">Screenshot</div>
+  <button class="icon" id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
+  <button class="icon" id="redo" title="Redo (Ctrl+Y)" data-icon="redo"></button>
+  <button id="undoCrop" class="hidden" title="Undo the last crop">Undo crop</button>
+  <div class="vsep"></div>
+  <div class="zoomctl">
+    <button class="icon" id="zOut" title="Zoom out (Ctrl -)" data-icon="zoomOut"></button>
+    <span id="zLbl">100%</span>
+    <button class="icon" id="zIn" title="Zoom in (Ctrl +)" data-icon="zoomIn"></button>
+    <button class="icon" id="zFit" title="Fit to window (Ctrl 0)" data-icon="fit"></button>
+  </div>
+  <div class="grow"></div>
+  <button id="paste" title="Insert image from clipboard (Ctrl+V)" data-icon="paste">Paste</button>
+  <button id="copy" title="Copy to clipboard (Ctrl+C)" data-icon="copy">Copy</button>
+  <button id="saveAs" title="Save as… (Ctrl+Shift+S)" data-icon="save">Save as…</button>
+  <button class="primary" id="save" title="Save to screenshots folder (Ctrl+S)" data-icon="save">Save</button>
+</div>
+<div class="rail" id="rail"></div>
+<div class="stage" id="stage"><canvas id="cv"></canvas></div>
+<div class="props" id="props"></div>
+<script src="icons.js"></script>
+<script src="annotate.js"></script>
+<script src="ui-shared.js"></script>
+<script src="image-editor.js"></script>
+</body>
+</html>

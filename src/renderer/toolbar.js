@@ -1,0 +1,187 @@
+'use strict';
+hydrateIcons();
+const $ = (id) => document.getElementById(id);
+
+$('btnRecord').onclick = () => api.record();
+$('btnRegion').onclick = () => api.screenshotRegion();
+$('btnFull').onclick = () => api.screenshotFull();
+$('btnMenu').onclick = () => api.toolbarMenu();
+$('btnHide').onclick = () => api.hideToolbar();
+
+function show(state) {
+  ['idle', 'countdown', 'recording', 'error'].forEach(s => $(s).classList.toggle('hidden', s !== state));
+}
+
+// ------------------------------------------------------------------ recorder
+const rec = {
+  recorder: null, streams: [], audioCtx: null, micGain: null, analyser: null,
+  startedAt: 0, pausedAt: 0, pausedTotal: 0, paused: false, micMuted: false, timerId: null, levelId: null, discard: false
+};
+
+function pickMime() {
+  const c = [
+    'video/mp4;codecs=avc1.640028,mp4a.40.2',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1,opus',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm'
+  ];
+  return c.find(t => MediaRecorder.isTypeSupported(t)) || '';
+}
+
+async function countdown() {
+  show('countdown');
+  for (let i = 3; i > 0; i--) { $('countdown').textContent = `Recording in ${i}…`; await new Promise(r => setTimeout(r, 1000)); }
+}
+
+api.onRecBegin(async (opts) => {
+  try {
+    // 1) screen (+ optional system audio, provided by the main process handler)
+    const display = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 30 } },
+      audio: !!opts.systemAudio
+    });
+    rec.streams = [display];
+
+    // 2) mix audio sources
+    const ctx = new AudioContext();
+    rec.audioCtx = ctx;
+    const dest = ctx.createMediaStreamDestination();
+    let hasAudio = false;
+    if (display.getAudioTracks().length) {
+      ctx.createMediaStreamSource(new MediaStream(display.getAudioTracks())).connect(dest); hasAudio = true;
+    }
+    rec.micGain = null; rec.analyser = null;
+    if (opts.mic) {
+      try {
+        const mic = await navigator.mediaDevices.getUserMedia({
+          audio: { deviceId: opts.micDeviceId && opts.micDeviceId !== 'default' ? { exact: opts.micDeviceId } : undefined, echoCancellation: true, noiseSuppression: true }
+        });
+        rec.streams.push(mic);
+        const src = ctx.createMediaStreamSource(mic);
+        rec.micGain = ctx.createGain(); rec.analyser = ctx.createAnalyser(); rec.analyser.fftSize = 256;
+        src.connect(rec.micGain); rec.micGain.connect(dest); src.connect(rec.analyser);
+        hasAudio = true;
+      } catch (e) { console.warn('mic failed', e); }
+    }
+    $('btnMic').classList.toggle('hidden', !rec.micGain);
+    $('level').classList.toggle('hidden', !rec.micGain);
+
+    const tracks = [...display.getVideoTracks()];
+    if (hasAudio) tracks.push(...dest.stream.getAudioTracks());
+    const stream = new MediaStream(tracks);
+
+    const mimeType = pickMime();
+    const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+    const settings = display.getVideoTracks()[0].getSettings();
+    const px = (settings.width || 1920) * (settings.height || 1080);
+    const recorder = new MediaRecorder(stream, {
+      mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(2.5e6, px * 30 * 0.09))), audioBitsPerSecond: 128000
+    });
+    rec.recorder = recorder; rec.discard = false;
+
+    // stop if the user closes the captured window / sharing ends
+    display.getVideoTracks()[0].addEventListener('ended', () => stopRecording(false));
+
+    if (opts.countdown) await countdown();
+    await api.recOpen(ext);
+
+    // keep chunk order strictly sequential
+    let chain = Promise.resolve();
+    recorder.ondataavailable = (e) => {
+      if (!e.data || !e.data.size) return;
+      const blob = e.data;
+      chain = chain.then(async () => api.recChunk(await blob.arrayBuffer()));
+    };
+    recorder.onstop = async () => {
+      await chain;
+      const duration = elapsed();
+      cleanup();
+      await api.recFinish({ discard: rec.discard, duration });
+      show('idle');
+    };
+    recorder.start(1000);
+    rec.startedAt = performance.now(); rec.pausedTotal = 0; rec.paused = false; rec.micMuted = false;
+    setMicUi(); setPauseUi();
+    show('recording');
+    rec.timerId = setInterval(tick, 250); tick();
+    rec.levelId = setInterval(level, 80);
+  } catch (e) {
+    console.error(e); cleanup();
+    showError(e && e.name === 'NotAllowedError' ? 'Screen capture was blocked.' : `Could not start: ${e.message || e}`);
+  }
+});
+
+function showError(msg) { $('error').textContent = msg; show('error'); setTimeout(() => show('idle'), 4000); }
+
+function elapsed() {
+  const now = rec.paused ? rec.pausedAt : performance.now();
+  return Math.max(0, (now - rec.startedAt - rec.pausedTotal) / 1000);
+}
+function tick() {
+  const s = Math.floor(elapsed());
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = s % 60;
+  $('time').textContent = (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+}
+function level() {
+  const bar = $('level').firstElementChild;
+  if (!rec.analyser || rec.micMuted || rec.paused) { bar.style.width = '0'; return; }
+  const a = new Uint8Array(rec.analyser.fftSize); rec.analyser.getByteTimeDomainData(a);
+  let peak = 0; for (const v of a) peak = Math.max(peak, Math.abs(v - 128));
+  bar.style.width = Math.min(100, peak / 64 * 100) + '%';
+}
+
+function togglePause() {
+  const r = rec.recorder; if (!r) return;
+  if (r.state === 'recording') { r.pause(); rec.paused = true; rec.pausedAt = performance.now(); }
+  else if (r.state === 'paused') { r.resume(); rec.paused = false; rec.pausedTotal += performance.now() - rec.pausedAt; }
+  api.recState({ paused: rec.paused }); setPauseUi(); tick();
+}
+function setPauseUi() {
+  const b = $('btnPause');
+  b.querySelector('svg').outerHTML = icon(rec.paused ? 'record' : 'pause');
+  $('pauseLbl').textContent = rec.paused ? 'Resume' : 'Pause';
+  $('timer').classList.toggle('paused', rec.paused);
+  $('pill').classList.toggle('paused', rec.paused);
+}
+function toggleMic() {
+  if (!rec.micGain) return;
+  rec.micMuted = !rec.micMuted; rec.micGain.gain.value = rec.micMuted ? 0 : 1; setMicUi();
+}
+function setMicUi() {
+  const b = $('btnMic'); b.querySelector('svg').outerHTML = icon(rec.micMuted ? 'micOff' : 'mic');
+  b.title = rec.micMuted ? 'Unmute microphone' : 'Mute microphone';
+  b.style.color = rec.micMuted ? 'var(--rec)' : '';
+}
+
+function stopRecording(discard) {
+  const r = rec.recorder; if (!r || r.state === 'inactive') return;
+  rec.discard = !!discard;
+  if (rec.paused) { rec.pausedTotal += performance.now() - rec.pausedAt; rec.paused = false; }
+  r.stop();
+}
+
+function cleanup() {
+  clearInterval(rec.timerId); clearInterval(rec.levelId);
+  rec.streams.forEach(s => s.getTracks().forEach(t => t.stop())); rec.streams = [];
+  if (rec.audioCtx) { rec.audioCtx.close().catch(() => { }); rec.audioCtx = null; }
+  rec.recorder = null;
+}
+
+$('btnPause').onclick = togglePause;
+$('btnMic').onclick = toggleMic;
+$('btnStop').onclick = () => stopRecording(false);
+let discardArmed = null;
+$('btnDiscard').onclick = () => {
+  const b = $('btnDiscard');
+  if (discardArmed) { clearTimeout(discardArmed); discardArmed = null; b.style.background = ''; b.title = 'Discard recording'; stopRecording(true); return; }
+  b.style.background = 'var(--rec)'; b.title = 'Click again to discard';
+  discardArmed = setTimeout(() => { discardArmed = null; b.style.background = ''; b.title = 'Discard recording'; }, 2500);
+};
+
+api.onRecCommand((cmd) => {
+  if (cmd === 'stop') stopRecording(false);
+  if (cmd === 'pause') togglePause();
+});
