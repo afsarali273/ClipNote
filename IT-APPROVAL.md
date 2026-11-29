@@ -9,13 +9,14 @@
 | Admin rights | **None.** Manifest `asInvoker`; installer uses `RequestExecutionLevel user`. |
 | Registry | HKCU only: uninstall entry; optional `HKCU\…\Run` value if the user enables "Start with Windows". |
 | Services / drivers / kernel components | None. No scheduled tasks, no browser extensions. |
-| Files written | `Videos\ClipNote`, `Pictures\ClipNote` (user-changeable), `%APPDATA%\ClipNote\settings.json`, `<video>.clipnote.json` edit files. |
+| Files written | `Videos\ClipNote`, `Pictures\ClipNote` (user-changeable), `%APPDATA%\ClipNote\settings.json`, `<video>.clipnote.json` edit files, and `<video>.camera.webm` / `.camera.json` when the optional camera is used. |
 | Uninstall | *Settings → Apps → ClipNote*, or delete the portable folder. User's recordings are kept. |
 
 ## Network & data
 - **No network access.** All outbound requests are blocked inside the app (`session.webRequest` allows only the app's internal `clipnote://` scheme, `data:` and `blob:`).
 - No telemetry, analytics, crash reporting, auto-update or cloud upload. Nothing leaves the machine unless the user attaches a file somewhere themselves.
 - Microphone/screen capture only starts after the user clicks *Record* and picks a source; a countdown and a visible red timer show while recording.
+- **Camera (optional, off by default):** used only when the user ticks *Camera* in the recording setup. The webcam is recorded to a local file next to the recording (`<recording>.camera.webm`) and is never uploaded. Camera access is governed by the operating system's per-user privacy setting; no admin rights or drivers are needed.
 - The QA-to-Word feature only writes files the user chooses (default `Documents\\ClipNote`); it does not need Word installed and does not automate Word.
 - Includes a **Blur** tool so users can redact credentials/PII before sharing.
 

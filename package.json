@@ -94,7 +94,8 @@
       "entitlementsInherit": "build/entitlements.mac.plist",
       "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "ClipNote uses the microphone to add voice-over to your screen recordings. Audio never leaves your Mac."
+        "NSMicrophoneUsageDescription": "ClipNote uses the microphone to add voice-over to your screen recordings. Audio never leaves your Mac.",
+        "NSCameraUsageDescription": "ClipNote can show your camera next to screen recordings when you turn it on. Video never leaves your Mac."
       }
     },
     "dmg": {

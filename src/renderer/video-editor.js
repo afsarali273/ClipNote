@@ -7,20 +7,34 @@ let ann, props, rail, view = 1, fitMode = true, init = {}, dirty = true, exporti
 let audio = null; // { ac, src, fxIn, fxOut, preview, dest, ready }
 const voice = { preset: 'off', volume: 0, noAudio: false }; // saved in the project file
 const FRAME = 1 / 30;
+// face cam: separate camera track kept in sync with the screen video and composited when drawing (see facecam.js)
+const cam = { el: null, offset: 0, cfg: null };
 const BAR_COLORS = { rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
 
 // ------------------------------------------------------------------ rendering
 const now = () => video.currentTime || 0;
 function render() {
   const playing = !video.paused && !video.ended;
-  Annot.renderScene(ctx, {
+  FaceCam.compose(ctx, W, H, cam.el, cam.cfg, (c) => Annot.renderScene(c, {
     source: video.readyState >= 2 ? video : null, W, H, objects: ann ? ann.objects : [], t: now(), isVideo: true,
     zoom: playing, editing: !playing, selectedId: ann && ann.selId, viewScale: view
-  });
+  }), !playing);
+}
+// a finished frame (export, frame screenshot): screen + annotations + camera at w x h
+function composeFinal(c, w, h) {
+  FaceCam.compose(c, w, h, cam.el, cam.cfg, (cc) => Annot.renderScene(cc, { source: video, W: w, H: h, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false }), false);
+}
+// keep the camera element at (video time - offset); small drift is corrected while playing
+function camSync(force) {
+  if (!cam.el) return;
+  const d = isFinite(cam.el.duration) ? cam.el.duration : Infinity;
+  const t = Math.max(0, Math.min(d - 0.05, now() - cam.offset));
+  if (force || Math.abs(cam.el.currentTime - t) > 0.25) { try { cam.el.currentTime = t; } catch { } }
 }
 function loop() {
   const playing = !video.paused && !video.ended;
   if (playing && !exporting && now() >= trimEnd - 0.005) { video.pause(); video.currentTime = trimEnd; }
+  if (playing) camSync(false);
   if (playing || dirty) { dirty = false; render(); updateTime(); }
   requestAnimationFrame(loop);
 }
@@ -216,7 +230,7 @@ let saveT = null;
 function saveSoon() {
   clearTimeout(saveT); $('saveState').textContent = 'Saving…';
   saveT = setTimeout(async () => {
-    const ok = await api.saveProject({ videoPath: init.path, data: { version: 1, objects: ann.objects, trimStart, trimEnd, voice } }).catch(() => false);
+    const ok = await api.saveProject({ videoPath: init.path, data: { version: 1, objects: ann.objects, trimStart, trimEnd, voice, camera: cam.cfg } }).catch(() => false);
     $('saveState').textContent = ok ? 'Edits saved' : 'Could not save edits';
   }, 700);
 }
@@ -252,8 +266,9 @@ async function exportVideo() {
   document.body.appendChild(modal);
   let cancelled = false; modal.querySelector('#xcancel').onclick = () => { cancelled = true; finish(); };
 
-  const draw = () => Annot.renderScene(octx, { source: video, W: EW, H: EH, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false });
+  const draw = () => composeFinal(octx, EW, EH);
   await new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = trimStart; });
+  if (cam.el) await new Promise(r => { cam.el.addEventListener('seeked', r, { once: true }); camSync(true); setTimeout(r, 1500); });
   draw();
   rec.start(1000);
   await video.play().catch(() => { });
@@ -281,7 +296,7 @@ async function exportVideo() {
 
 function frameShot() {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
-  Annot.renderScene(c.getContext('2d'), { source: video, W, H, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false });
+  composeFinal(c.getContext('2d'), W, H);
   const base = (init.name || 'Recording').replace(/\.[^.]+$/, '');
   api.openImageEditor(c.toDataURL('image/png'), `${base}_frame_${now().toFixed(1).replace('.', '-')}s.png`);
 }
@@ -337,6 +352,7 @@ function onDuration(d) {
     if (project.trimEnd > 0) { trimStart = project.trimStart || 0; trimEnd = Math.min(duration, project.trimEnd); }
     $('saveState').textContent = 'Edits restored';
   }
+  if (init.camera) await setupCamera(project && project.camera);
   if (project && project.voice) Object.assign(voice, {
     preset: VoiceFX.PRESETS[project.voice.preset] !== undefined ? project.voice.preset : 'off',
     volume: Math.max(-20, Math.min(18, Number(project.voice.volume) || 0)), noAudio: !!project.voice.noAudio
@@ -353,8 +369,97 @@ function onDuration(d) {
   });
   buildRuler(); buildLanes(); applyView(); mark();
   video.addEventListener('seeked', mark); video.addEventListener('play', mark); video.addEventListener('pause', mark);
+  if (cam.el) {
+    video.addEventListener('play', () => { camSync(true); cam.el.play().catch(() => { }); });
+    video.addEventListener('pause', () => { cam.el.pause(); camSync(true); });
+    video.addEventListener('seeked', () => camSync(true));
+    cam.el.addEventListener('seeked', mark); cam.el.addEventListener('loadeddata', mark);
+  }
   requestAnimationFrame(loop);
 })();
+
+// ------------------------------------------------------------------ face cam
+async function setupCamera(saved) {
+  const el = document.createElement('video');
+  el.muted = true; el.playsInline = true; el.preload = 'auto'; el.src = init.camera.url;
+  const ok = await new Promise((res) => { el.addEventListener('loadeddata', () => res(true), { once: true }); el.addEventListener('error', () => res(false), { once: true }); setTimeout(() => res(el.readyState >= 2), 6000); });
+  if (!ok) { console.warn('camera track could not be loaded'); return; }
+  cam.el = el; cam.offset = Number(init.camera.offset) || 0;
+  const cfg = FaceCam.defaults(init.camera.defaults || {}, W, H);
+  if (saved && typeof saved === 'object') {
+    if (['bubble', 'side', 'hidden'].includes(saved.layout)) cfg.layout = saved.layout;
+    if (['circle', 'rounded', 'rect'].includes(saved.shape)) cfg.shape = saved.shape;
+    for (const k of ['size', 'x', 'y']) if (isFinite(saved[k])) cfg[k] = Math.max(0, Math.min(1, Number(saved[k])));
+    cfg.size = Math.max(0.1, Math.min(0.6, cfg.size));
+    cfg.mirror = saved.mirror !== false; cfg.border = saved.border !== false;
+  }
+  cam.cfg = cfg;
+  $('camBtn').classList.remove('hidden');
+  camPanelUi();
+  camSync(true);
+}
+function camPanelUi() {
+  const c = cam.cfg; if (!c) return;
+  document.querySelectorAll('#camLayoutSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === c.layout));
+  document.querySelectorAll('#camShapeSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === c.shape));
+  $('camSizeR').value = String(Math.round(c.size * 100));
+  $('camMirrorC').checked = c.mirror; $('camBorderC').checked = c.border;
+  $('camSizeRow').classList.toggle('hidden', c.layout !== 'bubble');
+  $('camPosRow').classList.toggle('hidden', c.layout !== 'bubble');
+  $('camNote').textContent = c.layout === 'bubble' ? 'Tip: drag the camera on the video to move it, or drag its lower-right edge to resize.'
+    : c.layout === 'side' ? 'Side by side is shown while playing and in the export. While paused you see the full screen so you can annotate it.'
+      : 'The camera is not shown in playback or the export.';
+  $('camBtn').classList.toggle('on', !$('camPanel').classList.contains('hidden'));
+}
+function setCam(patch) { Object.assign(cam.cfg, patch); camPanelUi(); mark(); saveSoon(); }
+$('camBtn').onclick = () => { $('camPanel').classList.toggle('hidden'); camPanelUi(); };
+$('camClose').onclick = () => { $('camPanel').classList.add('hidden'); camPanelUi(); };
+document.querySelectorAll('#camLayoutSeg button').forEach(b => { b.onclick = () => setCam({ layout: b.dataset.v }); });
+document.querySelectorAll('#camShapeSeg button').forEach(b => { b.onclick = () => setCam({ shape: b.dataset.v }); });
+document.querySelectorAll('#camPosRow .corners button').forEach(b => { b.onclick = () => { FaceCam.place(cam.cfg, b.dataset.v, W, H); setCam({}); }; });
+$('camSizeR').oninput = () => { cam.cfg.size = Number($('camSizeR').value) / 100; mark(); };
+$('camSizeR').onchange = () => setCam({ size: Number($('camSizeR').value) / 100 });
+$('camMirrorC').onchange = () => setCam({ mirror: $('camMirrorC').checked });
+$('camBorderC').onchange = () => setCam({ border: $('camBorderC').checked });
+
+// Drag the bubble to move it, drag near its lower-right edge to resize. Runs in the capture phase so the
+// annotation layer underneath does not also start a selection; only with the Select tool and while paused.
+let camDrag = null;
+function camHit(e) {
+  if (!cam.cfg || cam.cfg.layout !== 'bubble' || !ann || ann.tool !== 'select' || !video.paused || exporting) return null;
+  const p = ann.pt(e), r = FaceCam.bubbleRect(cam.cfg, W, H);
+  if (p.x < r.x || p.y < r.y || p.x > r.x + r.w || p.y > r.y + r.h) return null;
+  if (cam.cfg.shape === 'circle' && Math.hypot(p.x - (r.x + r.w / 2), p.y - (r.y + r.h / 2)) > r.w / 2 + 4) return null;
+  const edge = Math.max(r.w, r.h) * 0.22;
+  return { p, r, mode: (p.x > r.x + r.w - edge && p.y > r.y + r.h - edge) ? 'resize' : 'move' };
+}
+cv.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const h = camHit(e); if (!h) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  cv.setPointerCapture(e.pointerId);
+  camDrag = { ...h, cfg: { ...cam.cfg } };
+}, true);
+cv.addEventListener('pointermove', (e) => {
+  if (camDrag) {
+    e.stopImmediatePropagation();
+    const p = ann.pt(e), dx = p.x - camDrag.p.x, dy = p.y - camDrag.p.y;
+    if (camDrag.mode === 'move') { cam.cfg.x = Math.max(0, Math.min(1, camDrag.cfg.x + dx / W)); cam.cfg.y = Math.max(0, Math.min(1, camDrag.cfg.y + dy / H)); }
+    else {
+      const grow = Math.max(dx, dy) / H; // keep the top-left corner where it is while resizing
+      const size = Math.max(0.1, Math.min(0.6, camDrag.cfg.size + grow));
+      const r0 = camDrag.r, h1 = H * size, w1 = cam.cfg.shape === 'circle' ? h1 : h1 * 4 / 3;
+      Object.assign(cam.cfg, { size, x: (r0.x + w1 / 2) / W, y: (r0.y + h1 / 2) / H });
+    }
+    mark(); return;
+  }
+  const h = camHit(e);
+  if (h) { e.stopImmediatePropagation(); cv.style.cursor = h.mode === 'resize' ? 'nwse-resize' : 'move'; }
+}, true);
+cv.addEventListener('pointerup', (e) => {
+  if (!camDrag) return;
+  e.stopImmediatePropagation(); camDrag = null; camPanelUi(); saveSoon();
+}, true);
 
 // capture-phase: pause playback when the user starts editing on the canvas
 cv.addEventListener('pointerdown', () => { if (!video.paused) { video.pause(); mark(); } }, true);

@@ -27,6 +27,11 @@
   .voice.off { opacity: .45; pointer-events: none; }
   #boostVal { min-width: 46px; color: var(--muted); }
   #testState { color: var(--muted); }
+  #camRow .opts { display: contents; }
+  #camRow.off .opts { display: none; }
+  #camPrev { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #111; border: 1px solid var(--line); }
+  #camPrev.mirror { transform: scaleX(-1); }
+  #camState { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -48,6 +53,19 @@
   <button id="playRaw" class="hidden" title="Play the 5-second test without enhancement">▶ Original</button>
   <button id="playFx" class="hidden" title="Play the 5-second test with the current settings">▶ Enhanced</button>
   <span id="testState"></span>
+</div>
+<div class="voice" id="camRow">
+  <label class="ttl" title="Record your face from the webcam as well. It is saved as its own track, so you can move, resize or hide it later in the video editor."><input type="checkbox" id="camOn"> Camera</label>
+  <span class="opts">
+    <select id="camDevice" style="max-width:200px"></select>
+    <video id="camPrev" autoplay muted playsinline></video>
+    <label title="Bubble: your face floats over the recording. Side by side: the screen and your camera next to each other.">Layout <select id="camLayout"><option value="bubble">Bubble</option><option value="side">Side by side</option></select></label>
+    <label id="camPosLbl">Position <select id="camPos"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
+    <label>Shape <select id="camShape"><option value="circle">Circle</option><option value="rounded">Rounded</option><option value="rect">Rectangle</option></select></label>
+    <label id="camSizeLbl">Size <select id="camSize"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label>
+    <label title="Show the camera like a mirror (recommended)"><input type="checkbox" id="camMirror"> Mirror</label>
+  </span>
+  <span id="camState"></span>
 </div>
 <footer>
   <label><input type="checkbox" id="mic"> Microphone</label>

@@ -33,6 +33,16 @@
   .modal .prog { height: 8px; background: #111; border-radius: 4px; overflow: hidden; margin: 12px 0; }
   .modal .prog i { display: block; height: 100%; width: 0; background: var(--accent); }
   .loading { position: absolute; color: var(--muted); }
+  .campanel { position: absolute; top: 12px; right: 12px; width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.5); z-index: 5; display: grid; gap: 10px; }
+  .campanel .h { font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .campanel .seg { display: flex; gap: 4px; }
+  .campanel .seg button { flex: 1; justify-content: center; padding: 5px 6px; font-size: 12px; }
+  .campanel .corners { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .campanel .corners button { justify-content: center; padding: 4px; }
+  .campanel .row label { display: flex; align-items: center; gap: 6px; }
+  .campanel input[type=range] { flex: 1; }
+  .campanel .note { font-size: 12px; color: var(--muted); }
+  #camBtn.on { background: var(--accent); border-color: var(--accent2); color: #fff; }
   .audioctl { display: flex; align-items: center; gap: 6px; }
   .audioctl .lbl { color: var(--muted); }
   .audioctl .val { min-width: 44px; color: var(--muted); font-size: 12px; }
@@ -54,13 +64,25 @@
   </div>
   <div class="grow"></div>
   <span class="muted" id="saveState" style="margin-right:8px;font-size:12px"></span>
+  <button id="camBtn" class="hidden" title="Camera: layout, position, size and shape of your face cam" data-icon="webcam">Camera</button>
   <button id="frameShot" title="Open the current frame (with annotations) in the image editor" data-icon="camera">Frame → screenshot</button>
   <button id="openFolder" title="Show the original recording in its folder" data-icon="folder">Show file</button>
   <select id="expQ" title="Export quality / file size"><option value="0.08">Export: High</option><option value="0.05" selected>Export: Balanced</option><option value="0.03">Export: Small</option></select>
   <button class="primary" id="export" title="Export edited video (Ctrl+E)" data-icon="export">Export video</button>
 </div>
 <div class="rail" id="rail"></div>
-<div class="stage" id="stage"><div class="loading" id="loading">Loading video…</div><canvas id="cv" width="16" height="9"></canvas></div>
+<div class="stage" id="stage"><div class="loading" id="loading">Loading video…</div><canvas id="cv" width="16" height="9"></canvas>
+  <div class="campanel hidden" id="camPanel">
+    <div class="h">Camera <button class="icon" id="camClose" title="Close">✕</button></div>
+    <div class="seg" id="camLayoutSeg"><button data-v="bubble">Bubble</button><button data-v="side">Side by side</button><button data-v="hidden">Hidden</button></div>
+    <div class="seg" id="camShapeSeg"><button data-v="circle">Circle</button><button data-v="rounded">Rounded</button><button data-v="rect">Rectangle</button></div>
+    <div class="row" id="camSizeRow"><span class="muted">Size</span><input type="range" id="camSizeR" min="10" max="60" step="1"></div>
+    <div id="camPosRow"><div class="muted" style="margin-bottom:4px">Move to corner</div>
+      <div class="corners"><button data-v="tl" title="Top left">↖</button><button data-v="tr" title="Top right">↗</button><button data-v="bl" title="Bottom left">↙</button><button data-v="br" title="Bottom right">↘</button></div></div>
+    <div class="row"><label><input type="checkbox" id="camMirrorC"> Mirror</label><label><input type="checkbox" id="camBorderC"> Border</label></div>
+    <div class="note" id="camNote"></div>
+  </div>
+</div>
 <div class="props" id="props"></div>
 <div class="bottom">
   <div class="transport">
@@ -96,6 +118,7 @@
 <script src="annotate.js"></script>
 <script src="ui-shared.js"></script>
 <script src="voice.js"></script>
+<script src="facecam.js"></script>
 <script src="video-editor.js"></script>
 </body>
 </html>

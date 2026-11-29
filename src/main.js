@@ -49,7 +49,15 @@ const DEFAULTS = {
   micDeviceId: 'default',
   voicePreset: 'natural', // 'off' | 'natural' | 'studio' - see renderer/voice.js
   micBoost: 0,            // extra dB on top of the preset (0..18), limited so it cannot clip
-  autoLevel: true,        // Chromium automatic gain control on the mic
+  autoLevel: true,
+  // webcam overlay ("face cam"), recorded as a separate track so it can be moved / resized / hidden in the editor
+  camera: false,
+  cameraDeviceId: 'default',
+  camLayout: 'bubble',   // 'bubble' (overlay) | 'side' (side by side)
+  camPos: 'br',          // 'br' | 'bl' | 'tr' | 'tl'
+  camShape: 'circle',    // 'circle' | 'rounded' | 'rect'
+  camSize: 'm',          // 's' | 'm' | 'l'
+  camMirror: true,        // Chromium automatic gain control on the mic
   systemAudio: false,
   countdown: true,
   hideFromCapture: true,
@@ -141,7 +149,8 @@ async function serveMedia(id, req) {
 // ---------------------------------------------------------------- windows
 const initPayloads = new Map(); // webContents.id -> payload
 let toolbarWin = null, pickerWin = null, snipWin = null, tray = null;
-let recording = { active: false, paused: false, fd: null, tmpPath: null, ext: 'mp4', sourceId: null, systemAudio: false };
+let recording = { active: false, paused: false, fd: null, tmpPath: null, ext: 'mp4', sourceId: null, systemAudio: false, camFd: null, camTmp: null };
+let camBubbleWin = null;
 
 function uiUrl(page) { return `${ORIGIN}/ui/${page}`; }
 
@@ -208,9 +217,19 @@ function openWindow(page, payload, opts = {}) {
   return win;
 }
 
+// Camera track recorded next to a video: Recording_X.camera.webm + Recording_X.camera.json (sync offset, initial layout)
+function cameraFor(videoPath) {
+  const base = videoPath.replace(/\.[^.\\/]+$/, '');
+  const file = base + '.camera.webm';
+  if (!fs.existsSync(file)) return null;
+  let meta = {}; try { meta = JSON.parse(fs.readFileSync(base + '.camera.json', 'utf8')); } catch { }
+  return { url: `${ORIGIN}/media/${registerMedia(file)}`, offset: Number(meta.offset) || 0, defaults: meta.defaults || {} };
+}
+
 function openVideoEditor(filePath, durationHint, recordedVoice) {
   const id = registerMedia(filePath);
   return openWindow('video-editor.html', {
+    camera: cameraFor(filePath),
     mediaUrl: `${ORIGIN}/media/${id}`, path: filePath, name: path.basename(filePath), durationHint: durationHint || 0,
     recordedVoice: recordedVoice || null // voice preset used while recording (null = unknown / no mic)
   }, { title: `${APP_NAME} – Video editor – ${path.basename(filePath)}`, maximize: true });
@@ -226,16 +245,38 @@ function openPicker() {
   if (recording.active) return;
   if (pickerWin) { pickerWin.focus(); return; }
   pickerWin = new BrowserWindow({
-    width: 860, height: 640, resizable: true, minimizable: false, maximizable: false,
+    width: 900, height: 720, resizable: true, minimizable: false, maximizable: false,
     title: `${APP_NAME} – New recording`, icon: ICON, show: false, backgroundColor: '#1b1d23', autoHideMenuBar: true,
     alwaysOnTop: true, webPreferences: baseWebPrefs()
   });
   pickerWin.setMenu(null);
-  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality', 'voicePreset', 'micBoost', 'autoLevel']), systemAudioSupported: IS_WIN });
+  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality', 'voicePreset', 'micBoost', 'autoLevel', 'camera', 'cameraDeviceId', 'camLayout', 'camPos', 'camShape', 'camSize', 'camMirror']), systemAudioSupported: IS_WIN });
   pickerWin.loadURL(uiUrl('picker.html'));
   pickerWin.once('ready-to-show', () => pickerWin.show());
   pickerWin.on('closed', () => { pickerWin = null; });
 }
+
+function openCamBubble() {
+  closeCamBubble();
+  if (IS_MAC) return; // macOS capture ignores content protection, so the preview would be recorded twice
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), wa = display.workArea;
+  const D = { s: 150, m: 190, l: 240 }[settings.camSize] || 190, m = 24;
+  const right = settings.camPos.includes('r'), bottom = settings.camPos.includes('b');
+  const w = settings.camShape === 'circle' ? D : Math.round(D * 4 / 3), h = D;
+  camBubbleWin = new BrowserWindow({
+    x: right ? wa.x + wa.width - w - m : wa.x + m, y: bottom ? wa.y + wa.height - h - m : wa.y + m, width: w, height: h,
+    frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: false, show: false, title: `${APP_NAME} camera`,
+    webPreferences: baseWebPrefs({ backgroundThrottling: false })
+  });
+  camBubbleWin.setAlwaysOnTop(true, 'screen-saver');
+  camBubbleWin.setContentProtection(true);
+  initPayloads.set(camBubbleWin.webContents.id, pick(settings, ['cameraDeviceId', 'camShape', 'camMirror']));
+  camBubbleWin.loadURL(uiUrl('camera-bubble.html'));
+  camBubbleWin.once('ready-to-show', () => camBubbleWin && camBubbleWin.showInactive());
+  camBubbleWin.on('closed', () => { camBubbleWin = null; });
+}
+function closeCamBubble() { if (camBubbleWin && !camBubbleWin.isDestroyed()) camBubbleWin.destroy(); camBubbleWin = null; }
 
 function pick(o, keys) { const r = {}; keys.forEach(k => r[k] = o[k]); return r; }
 
@@ -526,7 +567,7 @@ async function permissionHelp(what, pane, detail) {
   if (Date.now() - lastPermPrompt < 4000) return; lastPermPrompt = Date.now();
   const r = await dialog.showMessageBox({
     type: 'warning', title: APP_NAME, message: `ClipNote needs ${what} permission`, buttons: ['Open System Settings', 'Not now'], defaultId: 0, cancelId: 1,
-    detail: `${detail}\n\nIn System Settings → Privacy & Security → ${pane === 'ScreenCapture' ? 'Screen & System Audio Recording' : 'Microphone'}, switch ClipNote on, then quit and reopen ClipNote.`
+    detail: `${detail}\n\nIn System Settings → Privacy & Security → ${({ ScreenCapture: 'Screen & System Audio Recording', Microphone: 'Microphone', Camera: 'Camera' })[pane] || pane}, switch ClipNote on, then quit and reopen ClipNote.`
   });
   if (r.response === 0) openPrivacyPane(pane);
 }
@@ -535,6 +576,14 @@ function screenAccessCheck() {
   if (!IS_MAC) return true;
   if (systemPreferences.getMediaAccessStatus('screen') === 'granted') return true;
   permissionHelp('Screen Recording', 'ScreenCapture', 'Without it, recordings and screenshots show only the desktop wallpaper or nothing at all.');
+  return false;
+}
+async function cameraAccessCheck() {
+  if (!IS_MAC) return true;
+  const st = systemPreferences.getMediaAccessStatus('camera');
+  if (st === 'not-determined') { try { return await systemPreferences.askForMediaAccess('camera'); } catch { return false; } }
+  if (st === 'granted') return true;
+  permissionHelp('Camera', 'Camera', 'Your recording will not include your camera until you allow it.');
   return false;
 }
 async function micAccessCheck() {
@@ -584,6 +633,12 @@ function setupIpc() {
     settings.voicePreset = ['off', 'natural', 'studio'].includes(opts.voicePreset) ? opts.voicePreset : 'natural';
     settings.micBoost = Math.max(0, Math.min(18, Number(opts.micBoost) || 0)); settings.autoLevel = !!opts.autoLevel;
     settings.systemAudio = IS_WIN && !!opts.systemAudio; settings.countdown = !!opts.countdown;
+    settings.camera = !!opts.camera; settings.cameraDeviceId = opts.cameraDeviceId || 'default';
+    settings.camLayout = ['bubble', 'side'].includes(opts.camLayout) ? opts.camLayout : 'bubble';
+    settings.camPos = ['br', 'bl', 'tr', 'tl'].includes(opts.camPos) ? opts.camPos : 'br';
+    settings.camShape = ['circle', 'rounded', 'rect'].includes(opts.camShape) ? opts.camShape : 'circle';
+    settings.camSize = ['s', 'm', 'l'].includes(opts.camSize) ? opts.camSize : 'm';
+    settings.camMirror = opts.camMirror !== false;
     settings.lastSourceType = opts.sourceType || 'screen';
     settings.recQuality = ['high', 'balanced', 'small'].includes(opts.quality) ? opts.quality : 'balanced'; saveSettings();
     recording.sourceId = opts.sourceId; recording.systemAudio = settings.systemAudio;
@@ -591,7 +646,9 @@ function setupIpc() {
     if (!toolbarWin) createToolbar();
     toolbarWin.showInactive();
     if (settings.mic) await micAccessCheck();
-    toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown, quality: settings.recQuality, voicePreset: settings.voicePreset, micBoost: settings.micBoost, autoLevel: settings.autoLevel });
+    if (settings.camera) await cameraAccessCheck();
+    toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown, quality: settings.recQuality, voicePreset: settings.voicePreset, micBoost: settings.micBoost, autoLevel: settings.autoLevel,
+      camera: settings.camera, cameraDeviceId: settings.cameraDeviceId });
   });
   on('picker:cancel', () => pickerWin && pickerWin.close());
 
@@ -606,12 +663,34 @@ function setupIpc() {
   });
   on('rec:chunk', (e, buf) => { if (recording.fd !== null && buf) fs.writeSync(recording.fd, Buffer.from(buf)); });
   on('rec:state', (e, s) => { recording.paused = !!s.paused; });
-  handle('rec:finish', (e, { discard, duration }) => {
+  handle('cam:open', () => {
+    closeCamFile(true);
+    recording.camTmp = path.join(videoDir(), `.camera_${stamp()}.webm.part`);
+    recording.camFd = fs.openSync(recording.camTmp, 'w');
+    return true;
+  });
+  on('cam:chunk', (e, buf) => { if (recording.camFd !== null && buf) fs.writeSync(recording.camFd, Buffer.from(buf)); });
+  on('cam:bubble', (e, show) => { if (show) openCamBubble(); else closeCamBubble(); });
+  handle('rec:finish', (e, { discard, duration, camera }) => {
     const tmp = recording.tmpPath; closeRecFile(); recording.active = false; recording.paused = false;
-    if (!tmp) return null;
-    if (discard) { try { fs.unlinkSync(tmp); } catch { } return null; }
+    closeCamBubble();
+    const camTmp = recording.camTmp; closeCamFile(false);
+    if (!tmp) { if (camTmp) try { fs.unlinkSync(camTmp); } catch { } return null; }
+    if (discard) { try { fs.unlinkSync(tmp); } catch { } if (camTmp) try { fs.unlinkSync(camTmp); } catch { } return null; }
     const final = path.join(videoDir(), `Recording_${stamp()}.${recording.ext}`);
     fs.renameSync(tmp, final);
+    if (camTmp) {
+      const base = final.replace(/\.[^.]+$/, '');
+      try {
+        if (camera && fs.statSync(camTmp).size > 0) {
+          fs.renameSync(camTmp, base + '.camera.webm');
+          fs.writeFileSync(base + '.camera.json', JSON.stringify({
+            version: 1, offset: Number(camera.offset) || 0,
+            defaults: { layout: settings.camLayout, pos: settings.camPos, shape: settings.camShape, size: settings.camSize, mirror: settings.camMirror }
+          }));
+        } else fs.unlinkSync(camTmp);
+      } catch (err) { console.error('camera track', err); }
+    }
     openVideoEditor(final, duration, settings.mic ? settings.voicePreset : null);
     return final;
   });
@@ -729,6 +808,7 @@ function setupIpc() {
 
 function isKnownMedia(p) { for (const v of media.values()) if (v === p) return true; return false; }
 function sanitize(n) { return String(n).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'); }
+function closeCamFile(remove) { if (recording.camFd !== null) { try { fs.closeSync(recording.camFd); } catch { } } if (remove && recording.camTmp) { try { fs.unlinkSync(recording.camTmp); } catch { } } recording.camFd = null; recording.camTmp = null; }
 function closeRecFile() { if (recording.fd !== null) { try { fs.closeSync(recording.fd); } catch { } } recording.fd = null; recording.tmpPath = null; }
 
 // ---------------------------------------------------------------- app lifecycle
@@ -775,7 +855,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => { /* keep running in the tray / menu bar on every platform */ });
 app.on('activate', () => { if (app.isReady()) { if (!toolbarWin) createToolbar(); else toolbarWin.showInactive(); } }); // Dock icon click (macOS)
-app.on('will-quit', () => { globalShortcut.unregisterAll(); const tmp = recording.tmpPath; closeRecFile(); if (tmp) { try { fs.unlinkSync(tmp); } catch { } } });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); closeCamFile(true); const tmp = recording.tmpPath; closeRecFile(); if (tmp) { try { fs.unlinkSync(tmp); } catch { } } });
 
 // exported for the automated self-test only (test/selftest.js); not used at runtime
 module.exports = { openPicker, openImageEditor, openVideoEditor, screenshotFull, startQa, handleQaCapture, openQaSetup, qaMenuItems, get qa() { return qa; }, get toolbarWin() { return toolbarWin; } };
