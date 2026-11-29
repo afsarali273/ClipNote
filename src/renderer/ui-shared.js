@@ -32,13 +32,16 @@
     };
   }
 
-  const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow', pen: 'Drawing', highlight: 'Highlight', blur: 'Blur', text: 'Text', caption: 'Caption', step: 'Step', image: 'Image', zoom: 'Zoom' };
+  const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow', pen: 'Drawing', highlight: 'Highlight', blur: 'Blur', text: 'Text', caption: 'Caption', step: 'Step', image: 'Image', zoom: 'Zoom', camseg: 'Camera' };
+  const CAM_MODES = { hidden: 'Hide camera', face: 'Face only (full screen)', bubble: 'Bubble', side: 'Side by side' };
   const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
 
   // Properties panel bound to an Annotator
   function buildProps(el, ann, opts = {}) {
     el.innerHTML = `
-      <div class="sec"><div class="h">Colour</div><div class="swatches" id="pp-sw"></div>
+      <div class="sec hidden" id="pp-cam-sec"><div class="h">Camera during this part</div><select id="pp-cammode" style="width:100%"></select>
+        <div class="muted" style="margin-top:6px;font-size:11px">Drag the bar in the timeline, or set the times below. Outside these bars the camera uses the layout from the Camera panel.</div></div>
+      <div class="sec" id="pp-color-sec"><div class="h">Colour</div><div class="swatches" id="pp-sw"></div>
         <div class="row" style="margin-top:8px"><input type="color" id="pp-color" title="Custom colour"><span class="muted">custom</span></div></div>
       <div class="sec" id="pp-stroke-sec"><div class="h">Line width <span id="pp-stroke-v" class="muted"></span></div><input type="range" id="pp-stroke" min="1" max="30"></div>
       <div class="sec" id="pp-font-sec"><div class="h">Text size <span id="pp-font-v" class="muted"></span></div><input type="range" id="pp-font" min="10" max="160">
@@ -83,6 +86,8 @@
     $('pp-bold').onchange = (e) => ann.update({ bold: e.target.checked }, 'bold');
     $('pp-step').oninput = (e) => ann.update({ n: parseInt(e.target.value || '0', 10) }, 'n');
     $('pp-blur').oninput = (e) => ann.update({ strength: +e.target.value }, 'blur');
+    Object.entries(CAM_MODES).forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; $('pp-cammode').appendChild(o); });
+    $('pp-cammode').onchange = (e) => ann.update({ mode: e.target.value }, 'cammode');
     const setT = (k, v) => {
       const o = ann.selected(); if (!o) return; const d = opts.getDuration ? opts.getDuration() : 1e9;
       let t0 = k === 't0' ? v : o.t0, t1 = k === 't1' ? v : o.t1;
@@ -119,6 +124,10 @@
       show('pp-text-sec', isTextLike);
       show('pp-bg-row', !!o && o.type === 'text');
       show('pp-anim-label', isTextLike && !!opts.isVideo); animSel.classList.toggle('hidden', !(isTextLike && opts.isVideo));
+      const isCam = !!o && o.type === 'camseg';
+      show('pp-cam-sec', isCam); show('pp-color-sec', !isCam);
+      if (isCam) { show('pp-stroke-sec', false); show('pp-font-sec', false); $('pp-cammode').value = o.mode; }
+      $('pp-front').classList.toggle('hidden', isCam); $('pp-back').classList.toggle('hidden', isCam);
       show('pp-step-sec', !!o && o.type === 'step');
       show('pp-blur-sec', !!o && o.type === 'blur');
       show('pp-time-sec', !!o && !!opts.isVideo);
@@ -152,5 +161,5 @@
   function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
   function canvasToBuffer(canvas, type = 'image/png', q) { return new Promise(r => canvas.toBlob(async b => r(await b.arrayBuffer()), type, q)); }
 
-  window.UI = { buildToolRail, buildProps, toast, fmt, NAMES, loadImage, canvasToBuffer };
+  window.UI = { buildToolRail, buildProps, toast, fmt, NAMES, CAM_MODES, loadImage, canvasToBuffer };
 })();

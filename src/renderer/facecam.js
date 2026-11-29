@@ -56,11 +56,60 @@
 
   // Full frame: `scene(ctx)` draws the screen + annotations at W x H. editing = paused in the editor, where
   // side-by-side is not applied (so annotations stay under the mouse), like zoom only animating on playback.
+  const FADE = 0.3; // seconds: the bubble fades out/in and face-only cross-fades at segment edges
+  // Camera mode at time t: a camera segment (timeline bar) wins over the base layout.
+  // Returns { mode, k } where k (0..1) is how far into the segment's fade we are.
+  function modeAt(cfg, segs, t) {
+    const s = segs && segs.find(o => t >= o.t0 && t <= o.t1);
+    if (!s) return { mode: cfg.layout, k: 1, base: cfg.layout };
+    const k = Math.max(0, Math.min(1, Math.min(t - s.t0, s.t1 - t) / FADE));
+    // fade from whatever was showing just before: an adjacent segment, or the base layout
+    const prev = segs.find(o => o !== s && Math.abs(o.t1 - s.t0) < 0.05);
+    return { mode: s.mode, k, base: prev ? prev.mode : cfg.layout };
+  }
+  let faceCanvas = null, blendCanvas = null;
+  // the camera filling the whole frame (cover crop, mirrored) - used as the "screen" in face-only parts,
+  // so captions and other annotations still draw on top of it
+  function faceFrame(el, cfg, W, H) {
+    if (!faceCanvas) faceCanvas = document.createElement('canvas');
+    if (faceCanvas.width !== W || faceCanvas.height !== H) { faceCanvas.width = W; faceCanvas.height = H; }
+    const c = faceCanvas.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+    const vw = el.videoWidth, vh = el.videoHeight;
+    if (vw && vh && el.readyState >= 2) {
+      const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s;
+      if (cfg.mirror) { c.translate(W, 0); c.scale(-1, 1); }
+      c.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    }
+    return faceCanvas;
+  }
+
+  // segs: camera segments ({t0, t1, mode}); t: current time
+  function compose(c, W, H, el, cfg, scene, editing, segs, t) {
+    if (!cfg || !el) { scene(c); return; }
+    const m = modeAt(cfg, segs, t || 0);
+    if (m.mode === 'face') {
+      if (m.k >= 1 || editing) { scene(c, faceFrame(el, cfg, W, H)); return; }
+      layout(c, W, H, el, cfg, scene, editing, m.base === 'face' ? 'hidden' : m.base, 1);
+      if (!blendCanvas) blendCanvas = document.createElement('canvas');
+      if (blendCanvas.width !== W || blendCanvas.height !== H) { blendCanvas.width = W; blendCanvas.height = H; }
+      scene(blendCanvas.getContext('2d'), faceFrame(el, cfg, W, H));
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = m.k; c.drawImage(blendCanvas, 0, 0); c.restore();
+      return;
+    }
+    if (m.mode === 'hidden') { // fade the bubble out (side by side switches straight to the full screen)
+      if (m.base === 'bubble' && m.k < 1 && !editing) layout(c, W, H, el, cfg, scene, editing, 'bubble', 1 - m.k);
+      else scene(c);
+      return;
+    }
+    layout(c, W, H, el, cfg, scene, editing, m.mode, m.base === 'hidden' && !editing ? m.k : 1);
+  }
+
   let sceneCanvas = null;
-  function compose(c, W, H, el, cfg, scene, editing) {
+  function layout(c, W, H, el, cfg, scene, editing, mode, alpha) {
     const unit = Math.min(W, H) / 100;
-    if (!cfg || cfg.layout === 'hidden' || !el) { scene(c); return; }
-    if (cfg.layout === 'side' && !editing) {
+    if (mode === 'hidden') { scene(c); return; }
+    if (mode === 'side' && !editing) {
       if (!sceneCanvas) sceneCanvas = document.createElement('canvas');
       if (sceneCanvas.width !== W || sceneCanvas.height !== H) { sceneCanvas.width = W; sceneCanvas.height = H; }
       scene(sceneCanvas.getContext('2d'));
@@ -76,8 +125,8 @@
       return;
     }
     scene(c);
-    if (cfg.layout === 'bubble') { c.setTransform(1, 0, 0, 1, 0, 0); drawCam(c, el, bubbleRect(cfg, W, H), cfg, unit); }
+    if (mode === 'bubble') { c.setTransform(1, 0, 0, 1, 0, 0); c.save(); c.globalAlpha = alpha; drawCam(c, el, bubbleRect(cfg, W, H), cfg, unit); c.restore(); }
   }
 
-  window.FaceCam = { SIZE, defaults, place, bubbleRect, compose };
+  window.FaceCam = { SIZE, defaults, place, bubbleRect, compose, modeAt };
 })();

@@ -9,21 +9,22 @@ const voice = { preset: 'off', volume: 0, noAudio: false }; // saved in the proj
 const FRAME = 1 / 30;
 // face cam: separate camera track kept in sync with the screen video and composited when drawing (see facecam.js)
 const cam = { el: null, offset: 0, cfg: null };
-const BAR_COLORS = { rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
+const BAR_COLORS = { camseg: '#34d399', rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
 
 // ------------------------------------------------------------------ rendering
 const now = () => video.currentTime || 0;
 function render() {
   const playing = !video.paused && !video.ended;
-  FaceCam.compose(ctx, W, H, cam.el, cam.cfg, (c) => Annot.renderScene(c, {
-    source: video.readyState >= 2 ? video : null, W, H, objects: ann ? ann.objects : [], t: now(), isVideo: true,
+  FaceCam.compose(ctx, W, H, cam.el, cam.cfg, (c, src) => Annot.renderScene(c, {
+    source: src || (video.readyState >= 2 ? video : null), W, H, objects: ann ? ann.objects : [], t: now(), isVideo: true,
     zoom: playing, editing: !playing, selectedId: ann && ann.selId, viewScale: view
-  }), !playing);
+  }), !playing, camSegs(), now());
 }
 // a finished frame (export, frame screenshot): screen + annotations + camera at w x h
 function composeFinal(c, w, h) {
-  FaceCam.compose(c, w, h, cam.el, cam.cfg, (cc) => Annot.renderScene(cc, { source: video, W: w, H: h, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false }), false);
+  FaceCam.compose(c, w, h, cam.el, cam.cfg, (cc, src) => Annot.renderScene(cc, { source: src || video, W: w, H: h, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false }), false, camSegs(), now());
 }
+const camSegs = () => ann ? ann.objects.filter(o => o.type === 'camseg') : [];
 // keep the camera element at (video time - offset); small drift is corrected while playing
 function camSync(force) {
   if (!cam.el) return;
@@ -183,7 +184,7 @@ function buildLanes() {
     const lane = document.createElement('div'); lane.className = 'lane'; lane.style.width = width + 'px';
     const bar = document.createElement('div'); bar.className = 'bar' + (o.id === ann.selId ? ' sel' : '');
     bar.style.background = BAR_COLORS[o.type] || '#ccc';
-    const label = (UI.NAMES[o.type] || o.type) + (o.text ? ': ' + o.text.split('\n')[0] : o.type === 'step' ? ' ' + o.n : '');
+    const label = o.type === 'camseg' ? 'Camera: ' + (UI.CAM_MODES[o.mode] || o.mode) : (UI.NAMES[o.type] || o.type) + (o.text ? ': ' + o.text.split('\n')[0] : o.type === 'step' ? ' ' + o.n : '');
     bar.textContent = label; bar.title = `${label}\n${UI.fmt(o.t0)} → ${UI.fmt(o.t1)}`;
     const place = () => { bar.style.left = (o.t0 / duration * 100) + '%'; bar.style.width = Math.max(0.3, (o.t1 - o.t0) / duration * 100) + '%'; };
     place();
@@ -208,7 +209,7 @@ function buildLanes() {
       };
       const up = () => {
         bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up);
-        if (moved && o.type === 'zoom') ann.enforceZoomNoOverlap(o);
+        if (moved && (o.type === 'zoom' || o.type === 'camseg')) ann.enforceZoomNoOverlap(o);
         if (moved && before !== ann.snapshot()) { ann.pushHistory(before); ann.changed(); }
         else if (!moved && !(o.t0 <= now() && now() <= o.t1)) seek(o.t0);
       };
@@ -404,13 +405,26 @@ function camPanelUi() {
   document.querySelectorAll('#camShapeSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === c.shape));
   $('camSizeR').value = String(Math.round(c.size * 100));
   $('camMirrorC').checked = c.mirror; $('camBorderC').checked = c.border;
-  $('camSizeRow').classList.toggle('hidden', c.layout !== 'bubble');
-  $('camPosRow').classList.toggle('hidden', c.layout !== 'bubble');
   $('camNote').textContent = c.layout === 'bubble' ? 'Tip: drag the camera on the video to move it, or drag its lower-right edge to resize.'
     : c.layout === 'side' ? 'Side by side is shown while playing and in the export. While paused you see the full screen so you can annotate it.'
-      : 'The camera is not shown in playback or the export.';
+      : 'The camera is hidden, except in parts you add below.';
   $('camBtn').classList.toggle('on', !$('camPanel').classList.contains('hidden'));
 }
+// Add a camera segment (timeline bar) at the playhead: 3 s, or up to the next segment / the end.
+function addCamSeg(mode) {
+  if (!ann || !cam.cfg) return;
+  video.pause();
+  const t0 = Math.max(0, Math.min(now(), duration - 0.2));
+  const sel = ann.selected();
+  if (sel && sel.type === 'camseg' && t0 >= sel.t0 && t0 <= sel.t1) { ann.update({ mode }, 'cammode'); return; } // change the bar under the playhead
+  const next = camSegs().filter(o => o.t0 > t0).reduce((m, o) => Math.min(m, o.t0), duration);
+  const t1 = Math.min(next, t0 + 3, duration);
+  if (t1 - t0 < 0.2) { UI.toast('Move the playhead to a free spot on the timeline first'); return; }
+  const seg = ann.add({ id: 'cs' + Date.now().toString(36), type: 'camseg', mode, t0, t1 });
+  ann.enforceZoomNoOverlap(seg); ann.changed();
+  UI.toast(`${UI.CAM_MODES[mode]} from ${UI.fmt(t0)} to ${UI.fmt(t1)} – drag the bar in the timeline to adjust`, 3500);
+}
+document.querySelectorAll('#camSegBtns button').forEach(b => { b.onclick = () => addCamSeg(b.dataset.v); });
 function setCam(patch) { Object.assign(cam.cfg, patch); camPanelUi(); mark(); saveSoon(); }
 $('camBtn').onclick = () => { $('camPanel').classList.toggle('hidden'); camPanelUi(); };
 $('camClose').onclick = () => { $('camPanel').classList.add('hidden'); camPanelUi(); };
@@ -426,7 +440,7 @@ $('camBorderC').onchange = () => setCam({ border: $('camBorderC').checked });
 // annotation layer underneath does not also start a selection; only with the Select tool and while paused.
 let camDrag = null;
 function camHit(e) {
-  if (!cam.cfg || cam.cfg.layout !== 'bubble' || !ann || ann.tool !== 'select' || !video.paused || exporting) return null;
+  if (!cam.cfg || FaceCam.modeAt(cam.cfg, camSegs(), now()).mode !== 'bubble' || !ann || ann.tool !== 'select' || !video.paused || exporting) return null;
   const p = ann.pt(e), r = FaceCam.bubbleRect(cam.cfg, W, H);
   if (p.x < r.x || p.y < r.y || p.x > r.x + r.w || p.y > r.y + r.h) return null;
   if (cam.cfg.shape === 'circle' && Math.hypot(p.x - (r.x + r.w / 2), p.y - (r.y + r.h / 2)) > r.w / 2 + 4) return null;

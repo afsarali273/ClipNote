@@ -246,6 +246,10 @@ While recording, a floating camera bubble shows your face so you can check your 
 - Switch between **Bubble**, **Side by side** and **Hidden**, and between Circle, Rounded and Rectangle.
 - **Drag the bubble** on the video to move it, or drag its lower-right edge to resize it. You can also use the Size slider or the corner buttons.
 - Turn **Mirror** and **Border** on or off.
+- **Different layouts for different parts.** Move the playhead and click **Hide**, **Face only**, **Bubble** or **Side by side** under *For part of the video*. A green bar appears in the timeline (3 seconds, up to the next bar). Drag the bar or its edges to set exactly when it applies, or select it to change its mode or times in the right panel. Outside the bars, the camera uses the default layout above.
+  - **Hide**: no camera for that part (the bubble fades out and back in).
+  - **Face only**: only your camera, full screen, for example for an intro or outro. Captions and other annotations still show on top.
+  - Set the default to **Hidden** and add **Bubble** bars to show your face only where you need it.
 
 The export, **Frame → screenshot** and playback all use this layout. Side by side is shown while playing and in the export. While paused you see the full screen, so you can add annotations precisely.
 
