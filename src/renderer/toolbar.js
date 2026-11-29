@@ -16,12 +16,67 @@ api.onQaState((st) => {
   $('qaLbl').textContent = st.flash || base;
   clearTimeout(flashTimer);
   if (st.flash) flashTimer = setTimeout(() => { $('qaLbl').textContent = base; }, 2500);
+  fitWindow();
 });
 $('btnHide').onclick = () => api.hideToolbar();
 
-function show(state) {
-  ['idle', 'countdown', 'recording', 'error'].forEach(s => $(s).classList.toggle('hidden', s !== state));
+// ------------------------------------------------------------- style/layout
+// The window is resized to fit whatever is actually visible, so the pill can
+// be a tiny circle in mini mode and a full bar otherwise - see fitWindow().
+const TB = { mode: 'full', buttons: { record: true, region: true, full: true, qa: true } };
+let curState = 'idle';
+let miniExpanded = false;
+
+// Resizing the window itself can fire a spurious 'mouseleave' on the pill (the OS
+// re-evaluates what's under the cursor as the window geometry changes) - mouseleave
+// handling below ignores events for a short window after any resize we triggered.
+let resizeGuardUntil = 0;
+function fitWindow() {
+  resizeGuardUntil = Date.now() + 400;
+  requestAnimationFrame(() => {
+    const r = $('pill').getBoundingClientRect();
+    api.resizeToolbar(Math.ceil(r.width), Math.ceil(r.height));
+  });
 }
+
+function updateIdleVisibility() {
+  $('btnRecord').classList.toggle('hidden', !TB.buttons.record);
+  $('btnRegion').classList.toggle('hidden', !TB.buttons.region);
+  $('btnFull').classList.toggle('hidden', !TB.buttons.full);
+  $('btnQa').classList.toggle('hidden', !TB.buttons.qa);
+  const anyCapture = TB.buttons.region || TB.buttons.full || TB.buttons.qa;
+  $('sepA').classList.toggle('hidden', !TB.buttons.record || !anyCapture);
+  $('sepB').classList.toggle('hidden', !anyCapture);
+}
+
+function show(state) {
+  curState = state;
+  const collapsed = TB.mode === 'mini' && state === 'idle' && !miniExpanded;
+  const target = collapsed ? 'miniDot' : state;
+  ['miniDot', 'idle', 'countdown', 'recording', 'error'].forEach(s => $(s).classList.toggle('hidden', s !== target));
+  $('grip').classList.toggle('hidden', target === 'miniDot');
+  document.body.classList.toggle('collapsed', target === 'miniDot');
+  fitWindow();
+}
+
+$('miniDot').onclick = () => { miniExpanded = true; show('idle'); };
+let collapseTimer = null;
+$('pill').addEventListener('mouseleave', () => {
+  if (Date.now() < resizeGuardUntil) return; // our own resize, not a real mouse exit
+  if (TB.mode === 'mini' && miniExpanded && curState === 'idle') {
+    collapseTimer = setTimeout(() => { miniExpanded = false; show('idle'); }, 900);
+  }
+});
+$('pill').addEventListener('mouseenter', () => clearTimeout(collapseTimer));
+
+(async () => {
+  const init = await api.getInit();
+  TB.mode = init.toolbarMode || 'full';
+  TB.buttons = { ...TB.buttons, ...(init.toolbarButtons || {}) };
+  document.body.classList.toggle('mini', TB.mode === 'mini');
+  updateIdleVisibility();
+  show('idle');
+})();
 
 // ------------------------------------------------------------------ recorder
 const rec = {
@@ -51,7 +106,7 @@ function pickMime() {
 
 async function countdown() {
   show('countdown');
-  for (let i = 3; i > 0; i--) { $('countdown').textContent = `Recording in ${i}…`; await new Promise(r => setTimeout(r, 1000)); }
+  for (let i = 3; i > 0; i--) { $('countdown').textContent = `Recording in ${i}…`; fitWindow(); await new Promise(r => setTimeout(r, 1000)); }
 }
 
 api.onRecBegin(async (opts) => {
@@ -164,6 +219,7 @@ function setPauseUi() {
   $('pauseLbl').textContent = rec.paused ? 'Resume' : 'Pause';
   $('timer').classList.toggle('paused', rec.paused);
   $('pill').classList.toggle('paused', rec.paused);
+  fitWindow();
 }
 function toggleMic() {
   if (!rec.micGain) return;

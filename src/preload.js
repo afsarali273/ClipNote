@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   screenshotRegion: () => ipcRenderer.send('toolbar:region'),
   screenshotFull: () => ipcRenderer.send('toolbar:full'),
   hideToolbar: () => ipcRenderer.send('toolbar:hide'),
-  resizeToolbar: (w) => ipcRenderer.send('toolbar:resize', w),
+  resizeToolbar: (w, h) => ipcRenderer.send('toolbar:resize', { w, h }),
   onRecBegin: listen('rec:begin'),
   onRecCommand: listen('rec:command'),
 
