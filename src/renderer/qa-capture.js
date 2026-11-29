@@ -34,6 +34,21 @@ async function save() {
   (init.testCase ? $('step') : $('testCase')).focus(); (init.testCase ? $('step') : $('testCase')).select();
 })();
 $('testCase').addEventListener('change', () => { /* step number is only auto-filled on open */ });
+// Both fields can arrive pre-filled (remembered test case, auto-incremented step number).
+// Keep the pre-filled text selected - on focus AND on a click into an already-focused field,
+// which otherwise just collapses the selection - until the user actually edits it, so typing
+// replaces the default instead of concatenating with it.
+function selectPrefillUntilEdited(el) {
+  let pristine = true;
+  const reselect = () => { if (pristine) el.select(); };
+  el.addEventListener('focus', reselect);
+  // On a click the browser places the caret at the click point right after this fires,
+  // undoing a same-tick select() - defer to the next tick so ours is the one that sticks.
+  el.addEventListener('click', () => setTimeout(reselect, 0));
+  el.addEventListener('input', () => { pristine = false; });
+}
+selectPrefillUntilEdited($('testCase'));
+selectPrefillUntilEdited($('step'));
 $('save').onclick = save; $('cancel').onclick = () => api.qaCancel(); $('edit').onclick = () => api.qaEdit();
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { api.qaCancel(); return; }
