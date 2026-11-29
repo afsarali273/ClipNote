@@ -113,7 +113,10 @@ $('stage').addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(
 document.addEventListener('keydown', (e) => {
   if (!ann) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+  const ae = document.activeElement;
+  // Only real text fields count as typing. Sliders, colour pickers, checkboxes and dropdowns keep focus after you tweak a
+  // style, and must not swallow Ctrl+C / Ctrl+V (that left the clipboard holding the previous image).
+  const typing = !!ae && (ae.tagName === 'TEXTAREA' || ae.isContentEditable || (ae.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'color', 'button'].includes(ae.type)));
   if (ctrl && k === 's') { e.preventDefault(); save(e.shiftKey); return; }
   if (typing) return;
   if (ctrl && e.key === 'Enter' && !$('addQa').classList.contains('hidden')) { e.preventDefault(); $('addQa').click(); return; }
