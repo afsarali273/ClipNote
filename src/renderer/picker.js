@@ -47,12 +47,55 @@ async function loadMics(preferred) {
 
 function start() {
   if (!selected) return;
+  stopCamPreview();
   api.startRecording({
     sourceId: selected, sourceType: type,
     mic: $('mic').checked, micDeviceId: $('micDevice').value,
-    systemAudio: $('sys').checked, countdown: $('cd').checked, quality: $('q').value, ...voiceOpts()
+    systemAudio: $('sys').checked, countdown: $('cd').checked, quality: $('q').value, ...voiceOpts(), ...camOpts()
   });
 }
+
+// ------------------------------------------------------------- camera (face cam) settings + live preview
+let camPreview = null;
+function camOpts() {
+  return {
+    camera: $('camOn').checked, cameraDeviceId: $('camDevice').value || 'default', camLayout: $('camLayout').value,
+    camPos: $('camPos').value, camShape: $('camShape').value, camSize: $('camSize').value, camMirror: $('camMirror').checked
+  };
+}
+function stopCamPreview() { if (camPreview) { camPreview.getTracks().forEach(t => t.stop()); camPreview = null; } $('camPrev').srcObject = null; }
+async function loadCams(preferred) {
+  const sel = $('camDevice'); const keep = preferred || sel.value; sel.innerHTML = '';
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  if (!devs.length) { sel.innerHTML = '<option value="default">No camera found</option>'; return false; }
+  devs.forEach((d, i) => {
+    const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `Camera ${i + 1}`;
+    if (d.deviceId === keep) o.selected = true; sel.appendChild(o);
+  });
+  return true;
+}
+async function updateCam() {
+  const on = $('camOn').checked;
+  $('camRow').classList.toggle('off', !on);
+  $('camPosLbl').classList.toggle('hidden', $('camLayout').value === 'side');
+  $('camSizeLbl').classList.toggle('hidden', $('camLayout').value === 'side');
+  $('camPrev').classList.toggle('mirror', $('camMirror').checked);
+  if (!on) { stopCamPreview(); $('camState').textContent = ''; return; }
+  const id = $('camDevice').value;
+  const want = id && id !== 'default' ? id : null;
+  const cur = camPreview && camPreview.getVideoTracks()[0];
+  if (cur && cur.readyState === 'live' && (!want || cur.getSettings().deviceId === want)) return;
+  stopCamPreview();
+  try {
+    camPreview = await navigator.mediaDevices.getUserMedia({ video: { deviceId: want ? { exact: want } : undefined, width: { ideal: 320 }, height: { ideal: 180 } } });
+    $('camPrev').srcObject = camPreview; $('camState').textContent = '';
+    if (!$('camDevice').options.length || !$('camDevice').options[0].textContent || /^Camera \d/.test($('camDevice').options[0].textContent)) await loadCams(camPreview.getVideoTracks()[0].getSettings().deviceId);
+  } catch (e) {
+    $('camState').textContent = e.name === 'NotAllowedError' ? 'Camera access is blocked – check your privacy settings.' : 'Camera not available.';
+  }
+}
+['camOn', 'camDevice', 'camLayout', 'camMirror'].forEach(id => { $(id).onchange = updateCam; });
+window.addEventListener('beforeunload', stopCamPreview);
 
 // ------------------------------------------------------------- voice enhancer settings + mic test
 function voiceOpts() {
@@ -119,7 +162,7 @@ $('playFx').onclick = () => test.pre && play(test.pre, true);
 $('tabScreen').onclick = () => { type = 'screen'; render(); };
 $('tabWindow').onclick = () => { type = 'window'; render(); };
 $('btnRefresh').onclick = load;
-$('cancel').onclick = () => api.cancelPicker();
+$('cancel').onclick = () => { stopCamPreview(); api.cancelPicker(); };
 $('start').onclick = start;
 $('mic').onchange = () => { $('micDevice').disabled = !$('mic').checked; updateVoiceUi(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.cancelPicker(); if (e.key === 'Enter') start(); });
@@ -137,5 +180,9 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.cancel
   $('micBoost').value = String(settings.micBoost || 0);
   $('autoLevel').checked = settings.autoLevel !== false;
   updateVoiceUi();
-  await Promise.all([load(), loadMics(settings.micDeviceId)]);
+  $('camOn').checked = !!settings.camera;
+  ['camLayout', 'camPos', 'camShape', 'camSize'].forEach(k => { if (settings[k]) $(k).value = settings[k]; });
+  $('camMirror').checked = settings.camMirror !== false;
+  await Promise.all([load(), loadMics(settings.micDeviceId), loadCams(settings.cameraDeviceId)]);
+  updateCam();
 })();

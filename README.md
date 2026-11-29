@@ -30,6 +30,7 @@ Built for software engineers and QA to capture bugs quickly, without sending any
 | | |
 |---|---|
 | 🎥 **Record** | Full screen or a single app window, with optional mic (and system audio on Windows) |
+| 🙂 **Face cam** | Add your webcam as a bubble or side by side, and move, resize or hide it after recording |
 | ✂️ **Snip** | Region screenshot, straight into the annotator |
 | 🖥️ **Screen** | Full-screen screenshot in one click |
 | 🖍️ **Annotate** | Arrows, boxes, text, pen, highlighter, blur, numbered steps, crop |
@@ -93,6 +94,7 @@ Matching `.zip` files are also published if you prefer not to use a disk image. 
 |---|---|---|
 | **Screen & System Audio Recording** | Recordings and screenshots | Switch **ClipNote** on, then quit and reopen ClipNote |
 | **Microphone** | Voice-over in recordings | Switch **ClipNote** on (asked on first use) |
+| **Camera** | Face cam in recordings | Switch **ClipNote** on (asked the first time you turn the camera on) |
 
 If a permission is missing, ClipNote shows a message with an **Open System Settings** button. Without Screen Recording permission, captures show only the wallpaper.
 
@@ -224,6 +226,30 @@ The level meter on the toolbar shows the enhanced level.
 | **Mute** | Silences your speakers while editing. It does not affect the export. |
 
 The editor cannot add the background-noise suppression that runs while recording. For the cleanest sound, record with Enhance on.
+
+### Camera (face cam)
+
+Tick **Camera** in the recording setup to record your webcam together with the screen. A small preview shows how you look.
+
+| Setting | Options |
+|---|---|
+| **Layout** | **Bubble**: your face floats over the recording. **Side by side**: the screen on the left and your camera on the right. |
+| **Position** | Bottom right (default), bottom left, top right or top left (Bubble only) |
+| **Shape** | Circle, rounded or rectangle |
+| **Size** | Small, medium or large (Bubble only) |
+| **Mirror** | Shows you as in a mirror (on by default) |
+
+While recording, a floating camera bubble shows your face so you can check your framing. You can drag it anywhere. It is hidden from the screen capture; your camera is added to the video in the exact layout you choose. (macOS shows no live bubble, because the system capture would record it.)
+
+**Change it later.** The camera is saved as a separate track (`Recording_….camera.webm` next to the video), so nothing is fixed. In the video editor, click **Camera** in the top bar:
+
+- Switch between **Bubble**, **Side by side** and **Hidden**, and between Circle, Rounded and Rectangle.
+- **Drag the bubble** on the video to move it, or drag its lower-right edge to resize it. You can also use the Size slider or the corner buttons.
+- Turn **Mirror** and **Border** on or off.
+
+The export, **Frame → screenshot** and playback all use this layout. Side by side is shown while playing and in the export. While paused you see the full screen, so you can add annotations precisely.
+
+Camera access needs no admin rights. On Windows, check **Settings → Privacy & security → Camera → Let desktop apps access your camera** if the camera is blocked. On macOS, allow ClipNote under **Privacy & Security → Camera**.
 
 ### Video editor
 

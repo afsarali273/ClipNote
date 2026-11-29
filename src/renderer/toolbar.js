@@ -80,7 +80,7 @@ $('pill').addEventListener('mouseenter', () => clearTimeout(collapseTimer));
 
 // ------------------------------------------------------------------ recorder
 const rec = {
-  recorder: null, streams: [], audioCtx: null, micGain: null, analyser: null,
+  recorder: null, streams: [], audioCtx: null, micGain: null, analyser: null, cam: null,
   startedAt: 0, pausedAt: 0, pausedTotal: 0, paused: false, micMuted: false, timerId: null, levelId: null, discard: false
 };
 
@@ -139,6 +139,18 @@ api.onRecBegin(async (opts) => {
         hasAudio = true;
       } catch (e) { console.warn('mic failed', e); }
     }
+    // 3) camera: recorded as its own file so it can be placed, resized or hidden later in the editor
+    rec.cam = null;
+    if (opts.camera) {
+      try {
+        const id = opts.cameraDeviceId;
+        const cs = await navigator.mediaDevices.getUserMedia({ video: { deviceId: id && id !== 'default' ? { exact: id } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } });
+        rec.streams.push(cs);
+        const camMime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+        rec.cam = { recorder: new MediaRecorder(cs, { mimeType: camMime, videoBitsPerSecond: 2.5e6 }), startedAt: 0 };
+      } catch (e) { console.warn('camera failed', e); }
+    }
+
     $('btnMic').classList.toggle('hidden', !rec.micGain);
     $('level').classList.toggle('hidden', !rec.micGain);
 
@@ -159,8 +171,10 @@ api.onRecBegin(async (opts) => {
     // stop if the user closes the captured window / sharing ends
     display.getVideoTracks()[0].addEventListener('ended', () => stopRecording(false));
 
+    if (rec.cam) api.camBubble(true); // live preview (kept out of the screen capture)
     if (opts.countdown) await countdown();
     await api.recOpen(ext);
+    if (rec.cam) await api.camOpen();
 
     // keep chunk order strictly sequential
     let chain = Promise.resolve();
@@ -169,14 +183,29 @@ api.onRecBegin(async (opts) => {
       const blob = e.data;
       chain = chain.then(async () => api.recChunk(await blob.arrayBuffer()));
     };
+    // camera chunks go to their own file; offset = how much later the camera started than the screen
+    let camChain = Promise.resolve(), camDone = Promise.resolve(), screenStartedAt = 0;
+    const cam = rec.cam;
+    if (cam) {
+      cam.recorder.ondataavailable = (e) => {
+        if (!e.data || !e.data.size) return;
+        const blob = e.data; camChain = camChain.then(async () => api.camChunk(await blob.arrayBuffer()));
+      };
+      camDone = new Promise(res => { cam.recorder.onstop = () => camChain.then(res, res); });
+      cam.recorder.onstart = () => { cam.startedAt = performance.now(); };
+    }
+    recorder.onstart = () => { screenStartedAt = performance.now(); };
     recorder.onstop = async () => {
-      await chain;
+      if (cam && cam.recorder.state !== 'inactive') cam.recorder.stop();
+      await chain; await camDone;
       const duration = elapsed();
+      const camera = cam && cam.startedAt ? { offset: Math.max(-5, Math.min(5, (cam.startedAt - screenStartedAt) / 1000)) } : null;
       cleanup();
-      await api.recFinish({ discard: rec.discard, duration });
+      await api.recFinish({ discard: rec.discard, duration, camera });
       show('idle');
     };
     recorder.start(1000);
+    if (cam) cam.recorder.start(1000);
     rec.startedAt = performance.now(); rec.pausedTotal = 0; rec.paused = false; rec.micMuted = false;
     setMicUi(); setPauseUi();
     show('recording');
@@ -209,8 +238,9 @@ function level() {
 
 function togglePause() {
   const r = rec.recorder; if (!r) return;
-  if (r.state === 'recording') { r.pause(); rec.paused = true; rec.pausedAt = performance.now(); }
-  else if (r.state === 'paused') { r.resume(); rec.paused = false; rec.pausedTotal += performance.now() - rec.pausedAt; }
+  const c = rec.cam && rec.cam.recorder;
+  if (r.state === 'recording') { r.pause(); if (c && c.state === 'recording') c.pause(); rec.paused = true; rec.pausedAt = performance.now(); }
+  else if (r.state === 'paused') { r.resume(); if (c && c.state === 'paused') c.resume(); rec.paused = false; rec.pausedTotal += performance.now() - rec.pausedAt; }
   api.recState({ paused: rec.paused }); setPauseUi(); tick();
 }
 function setPauseUi() {
@@ -242,6 +272,7 @@ function cleanup() {
   clearInterval(rec.timerId); clearInterval(rec.levelId);
   rec.streams.forEach(s => s.getTracks().forEach(t => t.stop())); rec.streams = [];
   if (rec.audioCtx) { rec.audioCtx.close().catch(() => { }); rec.audioCtx = null; }
+  if (rec.cam) { api.camBubble(false); rec.cam = null; }
   rec.recorder = null;
 }
 

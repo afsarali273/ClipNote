@@ -1,0 +1,83 @@
+'use strict';
+// Face-cam compositing for the video editor and its export.
+//
+// The camera is recorded as its own track, so its placement is just data (cfg) applied when drawing:
+//   layout 'bubble' - the camera floats over the screen at (x, y) = normalized centre, size = fraction of the height
+//   layout 'side'   - screen on the left, camera in a column on the right (both scaled into the same frame size)
+//   layout 'hidden' - no camera
+(function () {
+  const SIZE = { s: 0.2, m: 0.27, l: 0.36 };
+  const SIDE_COL = 0.3; // width of the camera column in side-by-side layout
+
+  // initial config from the recording settings (camera.json "defaults")
+  function defaults(d, W, H) {
+    const size = SIZE[d.size] || SIZE.m, shape = ['circle', 'rounded', 'rect'].includes(d.shape) ? d.shape : 'circle';
+    const cfg = { layout: d.layout === 'side' ? 'side' : 'bubble', shape, size, mirror: d.mirror !== false, border: true, x: 0.5, y: 0.5 };
+    place(cfg, d.pos || 'br', W, H);
+    return cfg;
+  }
+  // put the bubble in a corner, 3% away from the edges
+  function place(cfg, pos, W, H) {
+    const b = boxSize(cfg, W, H), m = Math.round(Math.min(W, H) * 0.03);
+    cfg.x = (pos.includes('r') ? W - m - b.w / 2 : m + b.w / 2) / W;
+    cfg.y = (pos.includes('b') ? H - m - b.h / 2 : m + b.h / 2) / H;
+  }
+  function boxSize(cfg, W, H) {
+    const h = Math.round(H * cfg.size);
+    return { w: cfg.shape === 'circle' ? h : Math.round(h * 4 / 3), h };
+  }
+  function bubbleRect(cfg, W, H) {
+    const b = boxSize(cfg, W, H);
+    let x = cfg.x * W - b.w / 2, y = cfg.y * H - b.h / 2;
+    x = Math.max(0, Math.min(W - b.w, x)); y = Math.max(0, Math.min(H - b.h, y));
+    return { x, y, w: b.w, h: b.h };
+  }
+
+  function shapePath(c, r, shape) {
+    c.beginPath();
+    if (shape === 'circle') c.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
+    else { const rad = shape === 'rounded' ? Math.min(r.w, r.h) * 0.14 : Math.min(r.w, r.h) * 0.02; c.roundRect(r.x, r.y, r.w, r.h, rad); }
+  }
+
+  // draw the camera frame into rect r, cropped to fill ("cover") and clipped to the shape
+  function drawCam(c, el, r, cfg, unit) {
+    c.save();
+    if (cfg.border) { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = unit * 1.6; c.shadowOffsetY = unit * 0.4; shapePath(c, r, cfg.shape); c.fillStyle = '#000'; c.fill(); c.shadowColor = 'transparent'; }
+    shapePath(c, r, cfg.shape); c.clip();
+    const vw = el && el.videoWidth, vh = el && el.videoHeight;
+    if (vw && vh && el.readyState >= 2) {
+      const s = Math.max(r.w / vw, r.h / vh), dw = vw * s, dh = vh * s;
+      if (cfg.mirror) { c.translate(r.x + r.w, r.y); c.scale(-1, 1); c.drawImage(el, (r.w - dw) / 2, (r.h - dh) / 2, dw, dh); }
+      else c.drawImage(el, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+    } else { c.fillStyle = '#2b2f39'; c.fillRect(r.x, r.y, r.w, r.h); }
+    c.restore();
+    if (cfg.border) { c.save(); shapePath(c, r, cfg.shape); c.lineWidth = Math.max(2, unit * 0.45); c.strokeStyle = 'rgba(255,255,255,.95)'; c.stroke(); c.restore(); }
+  }
+
+  // Full frame: `scene(ctx)` draws the screen + annotations at W x H. editing = paused in the editor, where
+  // side-by-side is not applied (so annotations stay under the mouse), like zoom only animating on playback.
+  let sceneCanvas = null;
+  function compose(c, W, H, el, cfg, scene, editing) {
+    const unit = Math.min(W, H) / 100;
+    if (!cfg || cfg.layout === 'hidden' || !el) { scene(c); return; }
+    if (cfg.layout === 'side' && !editing) {
+      if (!sceneCanvas) sceneCanvas = document.createElement('canvas');
+      if (sceneCanvas.width !== W || sceneCanvas.height !== H) { sceneCanvas.width = W; sceneCanvas.height = H; }
+      scene(sceneCanvas.getContext('2d'));
+      c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#0f1115'; c.fillRect(0, 0, W, H);
+      const pad = Math.round(unit * 2.5), col = Math.round(W * SIDE_COL);
+      const avail = W - col - pad * 2, s = Math.min(avail / W, (H - pad * 2) / H);
+      const dw = W * s, dh = H * s, dx = pad + (avail - dw) / 2, dy = (H - dh) / 2;
+      c.drawImage(sceneCanvas, dx, dy, dw, dh);
+      const cw = col - pad, ch = Math.min(H - pad * 2, cw * (cfg.shape === 'circle' ? 1 : 4 / 3));
+      const r = { x: W - col + (col - pad - cw) / 2, y: (H - ch) / 2, w: cw, h: cfg.shape === 'circle' ? cw : ch };
+      r.y = (H - r.h) / 2;
+      drawCam(c, el, r, cfg, unit);
+      return;
+    }
+    scene(c);
+    if (cfg.layout === 'bubble') { c.setTransform(1, 0, 0, 1, 0, 0); drawCam(c, el, bubbleRect(cfg, W, H), cfg, unit); }
+  }
+
+  window.FaceCam = { SIZE, defaults, place, bubbleRect, compose };
+})();

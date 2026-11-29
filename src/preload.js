@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('api', {
   recChunk: (buf) => ipcRenderer.send('rec:chunk', buf),
   recState: (s) => ipcRenderer.send('rec:state', s),
   recFinish: (o) => ipcRenderer.invoke('rec:finish', o),
+  camOpen: () => ipcRenderer.invoke('cam:open'),
+  camChunk: (buf) => ipcRenderer.send('cam:chunk', buf),
+  camBubble: (show) => ipcRenderer.send('cam:bubble', !!show),
 
   // QA session (screenshots -> Word)
   qaMenu: () => ipcRenderer.send('toolbar:qa'),
