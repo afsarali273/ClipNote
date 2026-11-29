@@ -42,11 +42,51 @@ Tray-icon menu: open folders, open an existing video/image to edit, change save 
 
 ## Build from source
 
+You need **Node.js 20+** (22 LTS recommended) and Git. No admin rights are needed.
+
+### Option A – one command on Windows (recommended)
+
+```powershell
+git clone git@github.com:afsarali273/ScreenRecord.git
+cd ScreenRecord
+.\scripts\build-windows.ps1          # add -Clean to start from scratch
 ```
-npm install
-npm run dist        # on Windows: produces dist\ClipNote-Setup-x.y.z.exe (+ zip)
-npm start           # run in development
+
+Output in `dist\`:
+
+| File | Use |
+|---|---|
+| `ClipNote-Setup-1.0.0.exe` | Per-user installer (no admin) |
+| `ClipNote-1.0.0-x64.zip` | Portable app, just unzip and run |
+
+### Option B – manual steps
+
+```powershell
+npm ci                 # install exact dependencies from package-lock.json
+npm start              # run from source for development
+npm run dist           # build installer + zip into dist\
 ```
-To code-sign with the company certificate, set `"signAndEditExecutable": true` in `package.json → build.win` and provide `CSC_LINK` / `CSC_KEY_PASSWORD` (or `win.signtoolOptions`). `build/installer.nsi` is an alternative per-user installer script (`makensis build/installer.nsi` after `electron-builder --win --dir`).
+
+### Option C – GitHub Actions (no local setup)
+
+The workflow in `.github/workflows/build-windows.yml` builds on a Windows runner:
+
+- **Every push / pull request** to `main`: builds and uploads the installer and zip as a workflow artifact (kept 30 days). Find them under the run's **Artifacts** section.
+- **Release:** push a version tag and a GitHub Release with both files is created automatically:
+  ```
+  git tag v1.0.0
+  git push origin v1.0.0
+  ```
+- **Manual run:** Actions tab → *Build Windows* → *Run workflow*.
+
+### Code signing (optional, recommended for IT)
+
+Unsigned builds trigger SmartScreen warnings. To sign, add your company certificate as a base64 `.pfx`, then set in `package.json` → `build.win`: `"signAndEditExecutable": true`, and add repository secrets `CSC_LINK` (base64 of the `.pfx`) and `CSC_KEY_PASSWORD`. Then pass them to the build step in the workflow with `env:`.
+
+### Troubleshooting
+
+- `npm ci` fails: delete `node_modules`, then run it again.
+- `build-windows.ps1` blocked by policy: run `powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1`.
+- Installer blocked by your company: use the portable zip, or ask IT to allow-list the signed publisher.
 
 See **IT-APPROVAL.md** for the security summary for your IT team.
