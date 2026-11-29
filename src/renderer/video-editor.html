@@ -33,7 +33,7 @@
   .modal .prog { height: 8px; background: #111; border-radius: 4px; overflow: hidden; margin: 12px 0; }
   .modal .prog i { display: block; height: 100%; width: 0; background: var(--accent); }
   .loading { position: absolute; color: var(--muted); }
-  .campanel { position: absolute; top: 12px; right: 12px; width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.5); z-index: 5; display: grid; gap: 10px; }
+  .campanel { position: absolute; top: 12px; right: 12px; width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.5); z-index: 5; display: grid; gap: 10px; max-height: calc(100% - 24px); overflow-y: auto; }
   .campanel .h { font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
   .campanel .seg { display: flex; gap: 4px; }
   .campanel .seg button { flex: 1; justify-content: center; padding: 5px 6px; font-size: 12px; }
@@ -73,13 +73,16 @@
 <div class="rail" id="rail"></div>
 <div class="stage" id="stage"><div class="loading" id="loading">Loading video…</div><canvas id="cv" width="16" height="9"></canvas>
   <div class="campanel hidden" id="camPanel">
-    <div class="h">Camera <button class="icon" id="camClose" title="Close">✕</button></div>
+    <div class="h">Camera (default) <button class="icon" id="camClose" title="Close">✕</button></div>
     <div class="seg" id="camLayoutSeg"><button data-v="bubble">Bubble</button><button data-v="side">Side by side</button><button data-v="hidden">Hidden</button></div>
     <div class="seg" id="camShapeSeg"><button data-v="circle">Circle</button><button data-v="rounded">Rounded</button><button data-v="rect">Rectangle</button></div>
     <div class="row" id="camSizeRow"><span class="muted">Size</span><input type="range" id="camSizeR" min="10" max="60" step="1"></div>
     <div id="camPosRow"><div class="muted" style="margin-bottom:4px">Move to corner</div>
       <div class="corners"><button data-v="tl" title="Top left">↖</button><button data-v="tr" title="Top right">↗</button><button data-v="bl" title="Bottom left">↙</button><button data-v="br" title="Bottom right">↘</button></div></div>
     <div class="row"><label><input type="checkbox" id="camMirrorC"> Mirror</label><label><input type="checkbox" id="camBorderC"> Border</label></div>
+    <div><div class="muted" style="margin-bottom:4px">For part of the video, from the playhead</div>
+      <div class="seg" id="camSegBtns" style="flex-wrap:wrap"><button data-v="hidden" title="Hide the camera for this part">Hide</button><button data-v="face" title="Show only the camera (full screen) for this part, e.g. an intro">Face only</button><button data-v="bubble">Bubble</button><button data-v="side">Side by side</button></div>
+      <div class="note" style="margin-top:4px">Adds a green bar to the timeline. Drag it or its edges to set when it applies.</div></div>
     <div class="note" id="camNote"></div>
   </div>
 </div>
