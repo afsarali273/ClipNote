@@ -28,7 +28,10 @@ function exportCanvas() {
   Annot.renderScene(out.getContext('2d'), { source: base, W: base.width, H: base.height, objects: ann.objects, t: 0, isVideo: false, editing: false });
   return out;
 }
-async function copy() { await api.copyImage(await UI.canvasToBuffer(exportCanvas())); UI.toast('Copied to clipboard – paste into Jira, Teams, Slack, email…'); }
+async function copy() {
+  try { await api.copyImage(await UI.canvasToBuffer(exportCanvas())); UI.toast('Copied to clipboard – paste into Jira, Teams, Slack, email…'); }
+  catch (e) { UI.toast('Could not copy to clipboard: ' + e.message, 4000); }
+}
 async function save(saveAs) {
   const f = await api.saveImage({ buf: await UI.canvasToBuffer(exportCanvas()), name, saveAs });
   if (f) { savedPath = f; UI.toast('Saved: ' + f, 3500); }
@@ -100,7 +103,10 @@ $('copy').onclick = copy;
 $('addQa').onclick = async () => { api.addToQa(exportCanvas().toDataURL('image/png')); };
 $('save').onclick = () => save(false);
 $('saveAs').onclick = () => save(true);
-$('paste').onclick = async () => { const d = await api.clipboardImage(); if (d) insertImage(d); else UI.toast('No image on the clipboard'); };
+$('paste').onclick = async () => {
+  try { const d = await api.clipboardImage(); if (d) insertImage(d); else UI.toast('No image on the clipboard'); }
+  catch (e) { UI.toast('Could not read the clipboard: ' + e.message, 4000); }
+};
 window.addEventListener('resize', () => fitMode && applyView());
 $('stage').addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 0.9); } }, { passive: false });
 

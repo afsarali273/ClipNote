@@ -8,7 +8,7 @@
  */
 const {
   app, BrowserWindow, ipcMain, desktopCapturer, screen, session, protocol,
-  globalShortcut, Tray, Menu, nativeImage, clipboard, dialog, shell
+  globalShortcut, Tray, Menu, nativeImage, clipboard, ClipboardItem, dialog, shell
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -624,7 +624,13 @@ function setupIpc() {
   });
 
   // editors
-  handle('image:copy', (e, buf) => { clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(buf))); return true; });
+  handle('image:copy', async (e, buf) => {
+    // Electron removed the old sync clipboard.writeImage/readImage in favor of the
+    // W3C-style ClipboardItem API (write/read are now async).
+    const png = Buffer.from(buf);
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
+    return true;
+  });
   handle('image:save', async (e, { buf, name, saveAs }) => {
     let file = path.join(imageDir(), sanitize(name || `Screenshot_${stamp()}.png`));
     if (saveAs) {
@@ -639,7 +645,17 @@ function setupIpc() {
     const img = nativeImage.createFromPath(r.filePaths[0]);
     return img.isEmpty() ? null : img.toDataURL();
   });
-  handle('clipboard:image', () => { const img = clipboard.readImage(); return img.isEmpty() ? null : img.toDataURL(); });
+  handle('clipboard:image', async () => {
+    const items = await clipboard.read();
+    for (const item of items) {
+      const type = ['image/png', 'image/jpeg', 'image/bmp', 'image/gif'].find(t => item.types.includes(t));
+      if (!type) continue;
+      const blob = await item.getType(type);
+      const buf = Buffer.from(await blob.arrayBuffer());
+      return `data:${type};base64,${buf.toString('base64')}`;
+    }
+    return null;
+  });
   on('editor:openImage', (e, dataUrl, name) => openImageEditor(dataUrl, name));
   handle('video:exportPath', async (e, { name, ext }) => {
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
