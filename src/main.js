@@ -8,7 +8,7 @@
  */
 const {
   app, BrowserWindow, ipcMain, desktopCapturer, screen, session, protocol,
-  globalShortcut, Tray, Menu, nativeImage, clipboard, ClipboardItem, dialog, shell
+  globalShortcut, Tray, Menu, nativeImage, clipboard, ClipboardItem, dialog, shell, systemPreferences
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -21,6 +21,14 @@ const SCHEME = 'clipnote';
 const ORIGIN = `${SCHEME}://app`;
 const UI_DIR = path.join(__dirname, 'renderer');
 const ICON = path.join(__dirname, 'assets', 'icon.png');
+const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
+// Global shortcuts use Ctrl+Alt on Windows/Linux and Ctrl+Option on macOS (avoids stealing Cmd+Option combos from other apps).
+const HK_MOD = IS_MAC ? 'Ctrl+Option' : 'Ctrl+Alt';
+// Menu item showing a shortcut hint. macOS renders it natively (hint only, the global shortcut does the work).
+function withKey(label, key, extra = {}) {
+  return IS_MAC ? { label, accelerator: `Ctrl+Alt+${key}`, registerAccelerator: false, ...extra } : { label: `${label}\tCtrl+Alt+${key}`, ...extra };
+}
 
 app.setName(APP_NAME);
 if (process.platform === 'win32') app.setAppUserModelId('com.clipnote.app');
@@ -159,7 +167,7 @@ function createToolbar() {
     webPreferences: baseWebPrefs({ backgroundThrottling: false })
   });
   toolbarWin.setAlwaysOnTop(true, 'screen-saver');
-  toolbarWin.setVisibleOnAllWorkspaces(true);
+  toolbarWin.setVisibleOnAllWorkspaces(true, IS_MAC ? { visibleOnFullScreen: true, skipTransformProcessType: true } : undefined);
   applyContentProtection();
   initPayloads.set(toolbarWin.webContents.id, { toolbarMode: settings.toolbarMode, toolbarButtons: settings.toolbarButtons });
   toolbarWin.loadURL(uiUrl('toolbar.html'));
@@ -179,7 +187,8 @@ function recreateToolbar() {
 }
 
 function applyContentProtection() {
-  // Keeps the toolbar itself out of recordings and screenshots (Windows 10 2004+).
+  // Keeps the toolbar itself out of recordings and screenshots (Windows 10 2004+). On macOS recent capture APIs
+  // may still show it, so screenshots hide the toolbar explicitly there (see withToolbarHidden).
   if (toolbarWin) toolbarWin.setContentProtection(!!settings.hideFromCapture);
 }
 
@@ -222,7 +231,7 @@ function openPicker() {
     alwaysOnTop: true, webPreferences: baseWebPrefs()
   });
   pickerWin.setMenu(null);
-  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality', 'voicePreset', 'micBoost', 'autoLevel']) });
+  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality', 'voicePreset', 'micBoost', 'autoLevel']), systemAudioSupported: IS_WIN });
   pickerWin.loadURL(uiUrl('picker.html'));
   pickerWin.once('ready-to-show', () => pickerWin.show());
   pickerWin.on('closed', () => { pickerWin = null; });
@@ -245,12 +254,13 @@ async function captureDisplayImage(display) {
   let src = sources.find(s => String(s.display_id) === String(display.id));
   if (!src) src = sources[screen.getAllDisplays().findIndex(d => d.id === display.id)] || sources[0];
   if (!src) throw new Error('No screen source available');
+  if (!screenAccessCheck()) { const err = new Error('Screen Recording permission is required'); err.silent = true; throw err; }
   return src.thumbnail;
 }
 
 async function withToolbarHidden(fn) {
   const wasVisible = toolbarWin && toolbarWin.isVisible();
-  const protectedOk = settings.hideFromCapture;
+  const protectedOk = settings.hideFromCapture && !IS_MAC; // macOS ScreenCaptureKit ignores content protection
   if (wasVisible && !protectedOk) { toolbarWin.hide(); await sleep(180); }
   try { return await fn(); } finally { if (wasVisible && !protectedOk && toolbarWin) toolbarWin.showInactive(); }
 }
@@ -265,7 +275,7 @@ async function screenshotFull() {
     const file = path.join(imageDir(), `Screenshot_${stamp()}.png`);
     fs.writeFileSync(file, png);
     openImageEditor(img.toDataURL(), path.basename(file));
-  } catch (e) { dialog.showErrorBox(APP_NAME, `Screenshot failed: ${e.message}`); }
+  } catch (e) { if (!e.silent) dialog.showErrorBox(APP_NAME, `Screenshot failed: ${e.message}`); }
 }
 
 async function screenshotRegion() {
@@ -279,11 +289,12 @@ async function screenshotRegion() {
       webPreferences: baseWebPrefs()
     });
     snipWin.setAlwaysOnTop(true, 'screen-saver');
+    if (IS_MAC) snipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     initPayloads.set(snipWin.webContents.id, { dataUrl: img.toDataURL(), scale: display.scaleFactor || 1 });
     snipWin.loadURL(uiUrl('snip.html'));
     snipWin.once('ready-to-show', () => { snipWin.setBounds(display.bounds); snipWin.show(); snipWin.focus(); });
     snipWin.on('closed', () => { snipWin = null; });
-  } catch (e) { snipWin = null; dialog.showErrorBox(APP_NAME, `Screenshot failed: ${e.message}`); }
+  } catch (e) { snipWin = null; if (!e.silent) dialog.showErrorBox(APP_NAME, `Screenshot failed: ${e.message}`); }
 }
 
 // ---------------------------------------------------------------- QA session (screenshots -> Word)
@@ -388,8 +399,8 @@ function qaMenuItems() {
   }
   return [
     { label: `QA session: ${qa.title} (${qa.count} screenshot${qa.count === 1 ? '' : 's'})`, enabled: false },
-    { label: 'Capture region → Word\tCtrl+Alt+S', click: screenshotRegion },
-    { label: 'Capture full screen → Word\tCtrl+Alt+F', click: screenshotFull },
+    withKey('Capture region → Word', 'S', { click: screenshotRegion }),
+    withKey('Capture full screen → Word', 'F', { click: screenshotFull }),
     { type: 'separator' },
     { label: 'Quick mode (no details prompt)', type: 'checkbox', checked: !!settings.qaQuick, click: (mi) => { settings.qaQuick = mi.checked; saveSettings(); qaState(); } },
     {
@@ -416,11 +427,11 @@ function toggleToolbarButton(key) {
 // ---------------------------------------------------------------- menus / tray
 function buildMenu() {
   return Menu.buildFromTemplate([
-    { label: 'Start / stop recording\tCtrl+Alt+R', click: toggleRecord },
-    { label: 'Pause / resume\tCtrl+Alt+P', enabled: recording.active, click: () => toolbarSend('rec:command', 'pause') },
+    withKey('Start / stop recording', 'R', { click: toggleRecord }),
+    withKey('Pause / resume', 'P', { enabled: recording.active, click: () => toolbarSend('rec:command', 'pause') }),
     { type: 'separator' },
-    { label: 'Region screenshot\tCtrl+Alt+S', click: screenshotRegion },
-    { label: 'Full-screen screenshot\tCtrl+Alt+F', click: screenshotFull },
+    withKey('Region screenshot', 'S', { click: screenshotRegion }),
+    withKey('Full-screen screenshot', 'F', { click: screenshotFull }),
     { type: 'separator' },
     ...qaMenuItems(),
     { type: 'separator' },
@@ -452,7 +463,7 @@ function buildMenu() {
       click: (mi) => { settings.hideFromCapture = mi.checked; saveSettings(); applyContentProtection(); }
     },
     {
-      label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
+      label: IS_MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
       click: (mi) => app.setLoginItemSettings({ openAtLogin: mi.checked })
     },
     { type: 'separator' },
@@ -486,21 +497,53 @@ async function openImageDialog() {
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  let icon;
+  if (IS_MAC) { // monochrome template image (trayTemplate@2x.png is picked up automatically) adapts to light/dark menu bars
+    icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'trayTemplate.png'));
+    icon.setTemplateImage(true);
+  } else icon = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
-  tray.setToolTip(`${APP_NAME} – click to show toolbar`);
-  tray.on('click', () => { if (!toolbarWin) createToolbar(); else toolbarWin.showInactive(); });
+  tray.setToolTip(IS_MAC ? APP_NAME : `${APP_NAME} – click to show toolbar`);
+  // macOS convention: the menu-bar icon opens the menu (it has "Show toolbar"); Windows: click shows the toolbar.
+  tray.on('click', () => { if (IS_MAC) tray.popUpContextMenu(buildMenu()); else if (!toolbarWin) createToolbar(); else toolbarWin.showInactive(); });
   tray.on('right-click', () => tray.popUpContextMenu(buildMenu()));
 }
 
 function registerHotkeys() {
   const keys = {
-    'CommandOrControl+Alt+R': toggleRecord,
-    'CommandOrControl+Alt+P': () => recording.active && toolbarSend('rec:command', 'pause'),
-    'CommandOrControl+Alt+S': screenshotRegion,
-    'CommandOrControl+Alt+F': screenshotFull
+    [`${HK_MOD}+R`]: toggleRecord,
+    [`${HK_MOD}+P`]: () => recording.active && toolbarSend('rec:command', 'pause'),
+    [`${HK_MOD}+S`]: screenshotRegion,
+    [`${HK_MOD}+F`]: screenshotFull
   };
   for (const [k, fn] of Object.entries(keys)) { try { globalShortcut.register(k, fn); } catch { /* key in use */ } }
+}
+
+// ---------------------------------------------------------------- macOS privacy permissions
+let lastPermPrompt = 0;
+function openPrivacyPane(pane) { shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?Privacy_${pane}`).catch(() => { }); }
+async function permissionHelp(what, pane, detail) {
+  if (Date.now() - lastPermPrompt < 4000) return; lastPermPrompt = Date.now();
+  const r = await dialog.showMessageBox({
+    type: 'warning', title: APP_NAME, message: `ClipNote needs ${what} permission`, buttons: ['Open System Settings', 'Not now'], defaultId: 0, cancelId: 1,
+    detail: `${detail}\n\nIn System Settings → Privacy & Security → ${pane === 'ScreenCapture' ? 'Screen & System Audio Recording' : 'Microphone'}, switch ClipNote on, then quit and reopen ClipNote.`
+  });
+  if (r.response === 0) openPrivacyPane(pane);
+}
+// Screen Recording status is only reliable after the first capture attempt (which makes macOS show its prompt).
+function screenAccessCheck() {
+  if (!IS_MAC) return true;
+  if (systemPreferences.getMediaAccessStatus('screen') === 'granted') return true;
+  permissionHelp('Screen Recording', 'ScreenCapture', 'Without it, recordings and screenshots show only the desktop wallpaper or nothing at all.');
+  return false;
+}
+async function micAccessCheck() {
+  if (!IS_MAC) return true;
+  const st = systemPreferences.getMediaAccessStatus('microphone');
+  if (st === 'not-determined') { try { return await systemPreferences.askForMediaAccess('microphone'); } catch { return false; } }
+  if (st === 'granted') return true;
+  permissionHelp('Microphone', 'Microphone', 'Your recording will have no voice-over until you allow it.');
+  return false;
 }
 
 // ---------------------------------------------------------------- IPC
@@ -530,22 +573,24 @@ function setupIpc() {
   // picker
   handle('sources:list', async () => {
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+    if (IS_MAC) screenAccessCheck();
     const own = new Set(BrowserWindow.getAllWindows().map(w => w.getMediaSourceId()));
     return sources.filter(s => !own.has(s.id) && s.name !== APP_NAME).map(s => ({
       id: s.id, name: s.name, type: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.isEmpty() ? null : s.thumbnail.toDataURL()
     }));
   });
-  on('picker:start', (e, opts) => {
+  on('picker:start', async (e, opts) => {
     settings.mic = !!opts.mic; settings.micDeviceId = opts.micDeviceId || 'default';
     settings.voicePreset = ['off', 'natural', 'studio'].includes(opts.voicePreset) ? opts.voicePreset : 'natural';
     settings.micBoost = Math.max(0, Math.min(18, Number(opts.micBoost) || 0)); settings.autoLevel = !!opts.autoLevel;
-    settings.systemAudio = !!opts.systemAudio; settings.countdown = !!opts.countdown;
+    settings.systemAudio = IS_WIN && !!opts.systemAudio; settings.countdown = !!opts.countdown;
     settings.lastSourceType = opts.sourceType || 'screen';
     settings.recQuality = ['high', 'balanced', 'small'].includes(opts.quality) ? opts.quality : 'balanced'; saveSettings();
-    recording.sourceId = opts.sourceId; recording.systemAudio = !!opts.systemAudio;
+    recording.sourceId = opts.sourceId; recording.systemAudio = settings.systemAudio;
     if (pickerWin) pickerWin.close();
     if (!toolbarWin) createToolbar();
     toolbarWin.showInactive();
+    if (settings.mic) await micAccessCheck();
     toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown, quality: settings.recQuality, voicePreset: settings.voicePreset, micBoost: settings.micBoost, autoLevel: settings.autoLevel });
   });
   on('picker:cancel', () => pickerWin && pickerWin.close());
@@ -711,7 +756,7 @@ app.whenReady().then(() => {
       const src = sources.find(s => s.id === recording.sourceId) || sources.find(s => s.id.startsWith('screen'));
       if (!src) return callback({});
       const res = { video: src };
-      if (recording.systemAudio && process.platform === 'win32') res.audio = 'loopback';
+      if (recording.systemAudio && IS_WIN) res.audio = 'loopback';
       callback(res);
     } catch (e) { console.error(e); callback({}); }
   });
@@ -722,12 +767,14 @@ app.whenReady().then(() => {
   });
 
   setupIpc();
+  if (IS_MAC && app.dock) app.dock.setIcon(nativeImage.createFromPath(ICON));
   createToolbar();
   createTray();
   registerHotkeys();
 });
 
-app.on('window-all-closed', (e) => { /* keep running in tray */ });
+app.on('window-all-closed', () => { /* keep running in the tray / menu bar on every platform */ });
+app.on('activate', () => { if (app.isReady()) { if (!toolbarWin) createToolbar(); else toolbarWin.showInactive(); } }); // Dock icon click (macOS)
 app.on('will-quit', () => { globalShortcut.unregisterAll(); const tmp = recording.tmpPath; closeRecFile(); if (tmp) { try { fs.unlinkSync(tmp); } catch { } } });
 
 // exported for the automated self-test only (test/selftest.js); not used at runtime

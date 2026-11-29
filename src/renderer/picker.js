@@ -125,10 +125,11 @@ $('mic').onchange = () => { $('micDevice').disabled = !$('mic').checked; updateV
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.cancelPicker(); if (e.key === 'Enter') start(); });
 
 (async () => {
-  const { settings = {} } = await api.getInit();
+  const { settings = {}, systemAudioSupported = true } = await api.getInit();
+  if (!systemAudioSupported) { $('sys').checked = false; $('sysLbl').style.display = 'none'; } // not available via Electron on macOS
   type = settings.lastSourceType === 'window' ? 'window' : 'screen';
   $('mic').checked = settings.mic !== false;
-  $('sys').checked = !!settings.systemAudio;
+  if (systemAudioSupported) $('sys').checked = !!settings.systemAudio;
   $('cd').checked = settings.countdown !== false;
   $('q').value = settings.recQuality || 'balanced';
   $('micDevice').disabled = !$('mic').checked;
