@@ -68,5 +68,8 @@
       "uninstallerIcon": "build/icon.ico",
       "deleteAppDataOnUninstall": false
     }
+  },
+  "dependencies": {
+    "docx": "9.5.1"
   }
 }

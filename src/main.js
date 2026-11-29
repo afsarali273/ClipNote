@@ -13,6 +13,8 @@ const {
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('stream');
+const os = require('os');
+const { QaSession, sidecarOf } = require('./qa');
 
 const APP_NAME = 'ClipNote';
 const SCHEME = 'clipnote';
@@ -42,7 +44,13 @@ const DEFAULTS = {
   hideFromCapture: true,
   videoDir: null,
   imageDir: null,
-  lastSourceType: 'screen'
+  lastSourceType: 'screen',
+  recQuality: 'balanced',
+  lastQa: null,
+  qaQuick: false,
+  qaPerPage: 2,
+  qaTester: '',
+  qaEnv: ''
 };
 let settings = { ...DEFAULTS };
 function loadSettings() {
@@ -133,7 +141,7 @@ function baseWebPrefs(extra = {}) {
 }
 
 function createToolbar() {
-  const W = 420, H = 64;
+  const W = 520, H = 64;
   const wa = screen.getPrimaryDisplay().workArea;
   let pos = settings.toolbarPos;
   const onScreen = pos && screen.getAllDisplays().some(d => pos.x >= d.bounds.x - 50 && pos.x < d.bounds.x + d.bounds.width && pos.y >= d.bounds.y - 10 && pos.y < d.bounds.y + d.bounds.height);
@@ -182,7 +190,7 @@ function openVideoEditor(filePath, durationHint) {
 }
 
 function openImageEditor(dataUrl, name) {
-  return openWindow('image-editor.html', { dataUrl, name: name || `Screenshot_${stamp()}.png` },
+  return openWindow('image-editor.html', { dataUrl, name: name || `Screenshot_${stamp()}.png`, qaActive: !!qa },
     { title: `${APP_NAME} – Image editor`, maximize: true });
 }
 
@@ -196,7 +204,7 @@ function openPicker() {
     alwaysOnTop: true, webPreferences: baseWebPrefs()
   });
   pickerWin.setMenu(null);
-  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType']) });
+  initPayloads.set(pickerWin.webContents.id, { settings: pick(settings, ['mic', 'micDeviceId', 'systemAudio', 'countdown', 'lastSourceType', 'recQuality']) });
   pickerWin.loadURL(uiUrl('picker.html'));
   pickerWin.once('ready-to-show', () => pickerWin.show());
   pickerWin.on('closed', () => { pickerWin = null; });
@@ -235,6 +243,7 @@ async function screenshotFull() {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const img = await withToolbarHidden(() => captureDisplayImage(display));
     const png = img.toPNG();
+    if (qa) { handleQaCapture(png); return; }
     const file = path.join(imageDir(), `Screenshot_${stamp()}.png`);
     fs.writeFileSync(file, png);
     openImageEditor(img.toDataURL(), path.basename(file));
@@ -259,6 +268,127 @@ async function screenshotRegion() {
   } catch (e) { snipWin = null; dialog.showErrorBox(APP_NAME, `Screenshot failed: ${e.message}`); }
 }
 
+// ---------------------------------------------------------------- QA session (screenshots -> Word)
+let qa = null, qaCaptureWin = null, qaSetupWin = null, qaLastError = null;
+const qaPending = new Map(); // webContents.id of a details modal -> { png, editorWcId }
+
+function qaState(flash) {
+  toolbarSend('qa:state', {
+    active: !!qa, count: qa ? qa.count : 0, page: qa ? Math.max(1, qa.pageInfo().length) : 0,
+    title: qa ? qa.title : '', error: qaLastError, flash: flash || null, quick: !!settings.qaQuick
+  });
+}
+
+async function qaRebuild() {
+  const s = qa; if (!s) return;
+  const r = await s.rebuild();
+  if (qa === s) {
+    qaLastError = r.ok ? null : (r.locked ? 'Word file is open – close it; ClipNote will retry on the next capture' : 'Could not write report: ' + ((r.error && r.error.message) || 'unknown error'));
+    qaState();
+  }
+}
+
+function startQa(session) {
+  qa = session; qaLastError = null;
+  settings.lastQa = session.docxPath; saveSettings();
+  if (!toolbarWin) createToolbar(); else toolbarWin.showInactive();
+  qaState(`QA session started – ${session.count} screenshot(s)`);
+  qaRebuild();
+}
+
+function handleQaCapture(png, editorWcId) {
+  if (!qa) return;
+  if (settings.qaQuick && !editorWcId) { // quick mode: no prompt, auto-number the step, default page
+    const f = { testCase: qa.last.testCase, step: 'Step ' + qa.nextStepFor(qa.last.testCase), status: 'info' };
+    const entry = qa.addEntry(png, f, qa.defaultPage());
+    qaState(`Saved #${qa.count} → page ${entry.page}`); qaRebuild(); return;
+  }
+  openQaCapture(png, editorWcId);
+}
+
+function openQaCapture(png, editorWcId) {
+  if (qaCaptureWin && !qaCaptureWin.isDestroyed()) { qaPending.delete(qaCaptureWin.webContents.id); qaCaptureWin.destroy(); }
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), wa = display.workArea;
+  const W = 680, H = Math.min(700, wa.height - 30);
+  const win = new BrowserWindow({
+    width: W, height: H, x: wa.x + Math.round((wa.width - W) / 2), y: wa.y + Math.round((wa.height - H) / 2),
+    title: `${APP_NAME} – Add to Word`, icon: ICON, show: false, backgroundColor: '#1b1d23', autoHideMenuBar: true,
+    alwaysOnTop: true, minimizable: false, maximizable: false, webPreferences: baseWebPrefs()
+  });
+  win.setMenu(null); qaCaptureWin = win;
+  const wcId = win.webContents.id;
+  qaPending.set(wcId, { png, editorWcId });
+  const thumb = nativeImage.createFromBuffer(png);
+  const size = thumb.getSize();
+  const preview = size.width > 900 ? thumb.resize({ width: 900 }) : thumb;
+  initPayloads.set(wcId, {
+    preview: preview.toDataURL(), imgW: size.width, imgH: size.height, title: qa.title, perPage: qa.perPage,
+    pages: qa.pageInfo(), defaultPage: qa.defaultPage(), testCase: qa.last.testCase || '', quick: !!settings.qaQuick,
+    nextStep: qa.nextStepFor(qa.last.testCase), count: qa.count
+  });
+  win.on('closed', () => { initPayloads.delete(wcId); qaPending.delete(wcId); if (qaCaptureWin === win) qaCaptureWin = null; });
+  win.loadURL(uiUrl('qa-capture.html'));
+  win.once('ready-to-show', () => { win.show(); win.focus(); });
+}
+
+function openQaSetup() {
+  if (qaSetupWin && !qaSetupWin.isDestroyed()) { qaSetupWin.focus(); return; }
+  const win = new BrowserWindow({
+    width: 560, height: 560, title: `${APP_NAME} – New QA session`, icon: ICON, show: false, backgroundColor: '#1b1d23',
+    autoHideMenuBar: true, alwaysOnTop: true, minimizable: false, maximizable: false, webPreferences: baseWebPrefs()
+  });
+  win.setMenu(null); qaSetupWin = win;
+  const defaultPath = path.join(app.getPath('documents'), APP_NAME, `QA_Evidence_${stamp().slice(0, 10)}.docx`);
+  initPayloads.set(win.webContents.id, {
+    title: 'QA test execution', tester: settings.qaTester || os.userInfo().username || '', environment: settings.qaEnv || '',
+    perPage: settings.qaPerPage || 2, filePath: defaultPath
+  });
+  win.on('closed', () => { qaSetupWin = null; });
+  win.loadURL(uiUrl('qa-setup.html'));
+  win.once('ready-to-show', () => { win.show(); win.focus(); });
+}
+
+async function qaOpenSessionDialog() {
+  const r = await dialog.showOpenDialog({
+    defaultPath: path.join(app.getPath('documents'), APP_NAME), properties: ['openFile'],
+    filters: [{ name: 'ClipNote QA report', extensions: ['docx', 'json'] }]
+  });
+  if (r.canceled || !r.filePaths[0]) return;
+  qaResume(r.filePaths[0]);
+}
+function qaResume(p) {
+  try { startQa(QaSession.load(p)); }
+  catch (e) { dialog.showErrorBox(APP_NAME, `Could not open that QA session.\nOnly reports created by ClipNote (with their .clipnote-qa.json file next to them) can be continued.\n\n${e.message}`); }
+}
+
+function qaMenuItems() {
+  if (!qa) {
+    const items = [{ label: 'Start new QA session (screenshots → Word)…', click: openQaSetup }];
+    if (settings.lastQa && fs.existsSync(sidecarOf(settings.lastQa))) items.push({ label: `Resume last: ${path.basename(settings.lastQa)}`, click: () => qaResume(settings.lastQa) });
+    items.push({ label: 'Open QA session…', click: qaOpenSessionDialog });
+    return items;
+  }
+  return [
+    { label: `QA session: ${qa.title} (${qa.count} screenshot${qa.count === 1 ? '' : 's'})`, enabled: false },
+    { label: 'Capture region → Word\tCtrl+Alt+S', click: screenshotRegion },
+    { label: 'Capture full screen → Word\tCtrl+Alt+F', click: screenshotFull },
+    { type: 'separator' },
+    { label: 'Quick mode (no details prompt)', type: 'checkbox', checked: !!settings.qaQuick, click: (mi) => { settings.qaQuick = mi.checked; saveSettings(); qaState(); } },
+    {
+      label: 'Screenshots per page', submenu: [1, 2, 3].map(n => ({
+        label: String(n), type: 'radio', checked: qa.perPage === n,
+        click: () => { qa.setPerPage(n); settings.qaPerPage = n; saveSettings(); qaState(); qaRebuild(); }
+      }))
+    },
+    { label: 'Undo last screenshot', enabled: qa.count > 0, click: () => { const e = qa.removeLast(); if (e) { qaState(`Removed #${e.id}`); qaRebuild(); } } },
+    { type: 'separator' },
+    { label: 'Open Word document', click: async () => { await qaRebuild(); const err = await shell.openPath(qa.docxPath); if (err) dialog.showErrorBox(APP_NAME, err); } },
+    { label: 'Show in folder', click: () => shell.showItemInFolder(qa.docxPath) },
+    { type: 'separator' },
+    { label: 'End QA session', click: async () => { const s = qa; await s.rebuild(); qa = null; qaLastError = null; qaState(); shell.showItemInFolder(s.docxPath); } }
+  ];
+}
+
 // ---------------------------------------------------------------- menus / tray
 function buildMenu() {
   return Menu.buildFromTemplate([
@@ -267,6 +397,8 @@ function buildMenu() {
     { type: 'separator' },
     { label: 'Region screenshot\tCtrl+Alt+S', click: screenshotRegion },
     { label: 'Full-screen screenshot\tCtrl+Alt+F', click: screenshotFull },
+    { type: 'separator' },
+    ...qaMenuItems(),
     { type: 'separator' },
     { label: 'Open video to edit…', click: openVideoDialog },
     { label: 'Open image to edit…', click: openImageDialog },
@@ -364,12 +496,13 @@ function setupIpc() {
   on('picker:start', (e, opts) => {
     settings.mic = !!opts.mic; settings.micDeviceId = opts.micDeviceId || 'default';
     settings.systemAudio = !!opts.systemAudio; settings.countdown = !!opts.countdown;
-    settings.lastSourceType = opts.sourceType || 'screen'; saveSettings();
+    settings.lastSourceType = opts.sourceType || 'screen';
+    settings.recQuality = ['high', 'balanced', 'small'].includes(opts.quality) ? opts.quality : 'balanced'; saveSettings();
     recording.sourceId = opts.sourceId; recording.systemAudio = !!opts.systemAudio;
     if (pickerWin) pickerWin.close();
     if (!toolbarWin) createToolbar();
     toolbarWin.showInactive();
-    toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown });
+    toolbarSend('rec:begin', { mic: settings.mic, micDeviceId: settings.micDeviceId, systemAudio: settings.systemAudio, countdown: settings.countdown, quality: settings.recQuality });
   });
   on('picker:cancel', () => pickerWin && pickerWin.close());
 
@@ -394,10 +527,59 @@ function setupIpc() {
     return final;
   });
 
+
+  // QA session
+  on('toolbar:qa', () => { if (toolbarWin) Menu.buildFromTemplate(qaMenuItems()).popup({ window: toolbarWin }); });
+  handle('qa:chooseFile', async (e, defaultPath) => {
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { defaultPath, filters: [{ name: 'Word document', extensions: ['docx'] }], properties: ['createDirectory'] });
+    return r.canceled ? null : r.filePath;
+  });
+  handle('qa:create', (e, o) => {
+    try {
+      let file = String(o.filePath || '').trim();
+      if (!file) return { ok: false, error: 'Choose where to save the Word report.' };
+      if (!/\.docx$/i.test(file)) file += '.docx';
+      settings.qaTester = o.tester || ''; settings.qaEnv = o.environment || ''; settings.qaPerPage = Number(o.perPage) || 2; saveSettings();
+      let session, resumed = false;
+      if (fs.existsSync(sidecarOf(file))) { session = QaSession.load(file); resumed = true; if (o.perPage) session.setPerPage(o.perPage); }
+      else if (fs.existsSync(file)) return { ok: false, error: 'A document with that name already exists and was not created by ClipNote. Pick a different name.' };
+      else session = QaSession.create({ docxPath: file, title: o.title, tester: o.tester, environment: o.environment, perPage: o.perPage });
+      const w = BrowserWindow.fromWebContents(e.sender); if (w) setImmediate(() => w.close());
+      startQa(session);
+      return { ok: true, resumed };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  on('qa:setupCancel', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
+
+  handle('qa:save', (e, { fields, page, quick }) => {
+    const pend = qaPending.get(e.sender.id);
+    if (!pend || !qa) return { ok: false, error: 'The QA session is no longer active.' };
+    const entry = qa.addEntry(pend.png, fields || {}, page);
+    if (typeof quick === 'boolean') { settings.qaQuick = quick; saveSettings(); }
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (pend.editorWcId) { const ed = BrowserWindow.getAllWindows().find(x => !x.isDestroyed() && x.webContents.id === pend.editorWcId); if (ed) setImmediate(() => ed.close()); }
+    qaPending.delete(e.sender.id);
+    if (w) setImmediate(() => w.close());
+    qaState(`Saved #${qa.count} → page ${entry.page}`); qaRebuild();
+    return { ok: true, page: entry.page };
+  });
+  on('qa:cancel', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
+  on('qa:edit', (e) => { // annotate first, then add from the image editor
+    const pend = qaPending.get(e.sender.id); if (!pend) return;
+    const du = nativeImage.createFromBuffer(pend.png).toDataURL();
+    const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close();
+    openImageEditor(du, `QA_${stamp()}.png`);
+  });
+  on('editor:addToQa', (e, dataUrl) => {
+    if (!qa || !dataUrl) return;
+    openQaCapture(nativeImage.createFromDataURL(dataUrl).toPNG(), e.sender.id);
+  });
+
   // snip
   on('snip:done', (e, dataUrl) => {
     if (snipWin) snipWin.close();
     if (!dataUrl) return;
+    if (qa) { handleQaCapture(nativeImage.createFromDataURL(dataUrl).toPNG()); return; }
     const name = `Screenshot_${stamp()}.png`;
     try { fs.writeFileSync(path.join(imageDir(), name), nativeImage.createFromDataURL(dataUrl).toPNG()); } catch { }
     openImageEditor(dataUrl, name);
@@ -489,4 +671,4 @@ app.on('window-all-closed', (e) => { /* keep running in tray */ });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); const tmp = recording.tmpPath; closeRecFile(); if (tmp) { try { fs.unlinkSync(tmp); } catch { } } });
 
 // exported for the automated self-test only (test/selftest.js); not used at runtime
-module.exports = { openImageEditor, openVideoEditor, screenshotFull, get toolbarWin() { return toolbarWin; } };
+module.exports = { openImageEditor, openVideoEditor, screenshotFull, startQa, handleQaCapture, openQaSetup, qaMenuItems, get qa() { return qa; }, get toolbarWin() { return toolbarWin; } };

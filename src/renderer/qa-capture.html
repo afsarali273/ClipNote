@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Add to Word</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { display: flex; flex-direction: column; padding: 12px 16px 12px; gap: 8px; overflow: hidden; }
+  .prev { flex: none; height: 150px; background: #0f1115 center/contain no-repeat; border: 1px solid var(--line); border-radius: 8px; position: relative; }
+  .prev span { position: absolute; right: 6px; bottom: 4px; font-size: 11px; background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 4px; color: var(--muted); }
+  .form { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .f { display: flex; flex-direction: column; gap: 3px; } .f input, .f textarea { width: 100%; user-select: text; }
+  textarea { min-height: 44px; resize: vertical; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .status { display: flex; gap: 6px; } .status button { flex: 1; justify-content: center; font-weight: 600; }
+  .status button.active[data-s=pass] { background: #1e8e3e; border-color: #1e8e3e; }
+  .status button.active[data-s=fail] { background: #d93025; border-color: #d93025; }
+  .status button.active[data-s=blocked] { background: #e37400; border-color: #e37400; }
+  .status button.active[data-s=info] { background: #5f6368; border-color: #5f6368; }
+  .pages { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pages button { padding: 3px 9px; } .pages button.full { opacity: .45; cursor: not-allowed; }
+  .foot { flex: none; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .foot button { white-space: nowrap; } .foot .grow { flex: 1; } .chk { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+  .hint { font-size: 11px; color: var(--muted); } .err { color: #fca5a5; }
+</style>
+</head>
+<body>
+<div class="prev" id="prev"><span id="dim"></span></div>
+<div class="form">
+  <div class="grid">
+    <div class="f"><label for="testCase">Test case / scenario</label><input id="testCase" maxlength="200" placeholder="e.g. TC-12 Login with invalid password"></div>
+    <div class="f"><label for="step">Step / action performed</label><input id="step" maxlength="500"></div>
+  </div>
+  <div class="f"><label>Result</label>
+    <div class="status" id="status"><button data-s="pass">Pass</button><button data-s="fail">Fail</button><button data-s="blocked">Blocked</button><button data-s="info">Info</button></div></div>
+  <div class="grid">
+    <div class="f"><label for="expected">Expected result</label><textarea id="expected" maxlength="1000"></textarea></div>
+    <div class="f"><label for="actual">Actual result</label><textarea id="actual" maxlength="1000"></textarea></div>
+  </div>
+  <div class="f"><label for="notes">Notes / defect ID</label><textarea id="notes" maxlength="1000" style="min-height:36px"></textarea></div>
+  <div class="f"><label>Place on Word page <span class="muted" id="pgHint"></span></label><div class="pages" id="pages"></div></div>
+</div>
+<div class="foot">
+  <label class="chk"><input type="checkbox" id="quick"> Quick mode (skip this window)</label>
+  <div class="grow"></div><span class="err" id="err"></span>
+  <button id="edit" title="Annotate the screenshot first, then add it">Annotate first…</button>
+  <button id="cancel">Discard <span class="kbd">Esc</span></button>
+  <button class="primary" id="save">Add to Word <span class="kbd">Ctrl+Enter</span></button>
+</div>
+<script src="qa-capture.js"></script>
+</body>
+</html>

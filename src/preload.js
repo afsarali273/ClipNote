@@ -28,6 +28,17 @@ contextBridge.exposeInMainWorld('api', {
   recState: (s) => ipcRenderer.send('rec:state', s),
   recFinish: (o) => ipcRenderer.invoke('rec:finish', o),
 
+  // QA session (screenshots -> Word)
+  qaMenu: () => ipcRenderer.send('toolbar:qa'),
+  onQaState: listen('qa:state'),
+  qaChooseFile: (d) => ipcRenderer.invoke('qa:chooseFile', d),
+  qaCreate: (o) => ipcRenderer.invoke('qa:create', o),
+  qaSetupCancel: () => ipcRenderer.send('qa:setupCancel'),
+  qaSave: (o) => ipcRenderer.invoke('qa:save', o),
+  qaCancel: () => ipcRenderer.send('qa:cancel'),
+  qaEdit: () => ipcRenderer.send('qa:edit'),
+  addToQa: (dataUrl) => ipcRenderer.send('editor:addToQa', dataUrl),
+
   // snip
   snipDone: (dataUrl) => ipcRenderer.send('snip:done', dataUrl),
 

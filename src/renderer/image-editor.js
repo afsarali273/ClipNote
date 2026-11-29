@@ -71,6 +71,7 @@ function pickTool(t) {
 
 (async () => {
   const init = await api.getInit();
+  if (init.qaActive) $('addQa').classList.remove('hidden');
   name = init.name || name; $('title').textContent = name; document.title = 'ClipNote – ' + name;
   const im = await UI.loadImage(init.dataUrl);
   base.width = im.naturalWidth; base.height = im.naturalHeight; base.getContext('2d').drawImage(im, 0, 0);
@@ -96,6 +97,7 @@ $('zIn').onclick = () => zoomBy(1.25);
 $('zOut').onclick = () => zoomBy(0.8);
 $('zFit').onclick = () => { fitMode = true; applyView(); };
 $('copy').onclick = copy;
+$('addQa').onclick = async () => { api.addToQa(exportCanvas().toDataURL('image/png')); };
 $('save').onclick = () => save(false);
 $('saveAs').onclick = () => save(true);
 $('paste').onclick = async () => { const d = await api.clipboardImage(); if (d) insertImage(d); else UI.toast('No image on the clipboard'); };
@@ -108,6 +110,7 @@ document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   if (ctrl && k === 's') { e.preventDefault(); save(e.shiftKey); return; }
   if (typing) return;
+  if (ctrl && e.key === 'Enter' && !$('addQa').classList.contains('hidden')) { e.preventDefault(); $('addQa').click(); return; }
   if (ctrl && k === 'c') { e.preventDefault(); copy(); return; }
   if (ctrl && k === 'v') { e.preventDefault(); $('paste').click(); return; }
   if (ctrl && (k === '=' || k === '+')) { e.preventDefault(); zoomBy(1.25); return; }

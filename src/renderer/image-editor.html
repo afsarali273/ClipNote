@@ -6,7 +6,7 @@
 <title>ClipNote – Image editor</title>
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="editor.css">
-</head>
+<style>.hidden{display:none!important}</style></head>
 <body>
 <div class="topbar">
   <div class="title" id="title">Screenshot</div>
@@ -21,6 +21,7 @@
     <button class="icon" id="zFit" title="Fit to window (Ctrl 0)" data-icon="fit"></button>
   </div>
   <div class="grow"></div>
+  <button class="primary hidden" id="addQa" title="Add to the QA Word report (Ctrl+Enter)" data-icon="word">Add to Word</button>
   <button id="paste" title="Insert image from clipboard (Ctrl+V)" data-icon="paste">Paste</button>
   <button id="copy" title="Copy to clipboard (Ctrl+C)" data-icon="copy">Copy</button>
   <button id="saveAs" title="Save as… (Ctrl+Shift+S)" data-icon="save">Save as…</button>

@@ -7,6 +7,24 @@
  */
 (function () {
   const COLORS = ['#ff3b30', '#ff9500', '#ffd60a', '#34c759', '#0a84ff', '#bf5af2', '#ffffff', '#111111'];
+  const FONT_FAMILIES = [
+    { id: 'segoe', label: 'Segoe UI (default)', css: '"Segoe UI", Arial, sans-serif' },
+    { id: 'arial', label: 'Arial', css: 'Arial, Helvetica, sans-serif' },
+    { id: 'calibri', label: 'Calibri', css: 'Calibri, "Segoe UI", sans-serif' },
+    { id: 'georgia', label: 'Georgia (serif)', css: 'Georgia, "Times New Roman", serif' },
+    { id: 'times', label: 'Times New Roman (serif)', css: '"Times New Roman", Times, serif' },
+    { id: 'courier', label: 'Courier New (monospace)', css: '"Courier New", Consolas, monospace' },
+    { id: 'verdana', label: 'Verdana', css: 'Verdana, Geneva, sans-serif' },
+    { id: 'impact', label: 'Impact (bold display)', css: 'Impact, "Arial Black", sans-serif' },
+    { id: 'comic', label: 'Comic Sans MS (casual)', css: '"Comic Sans MS", "Comic Sans", cursive' }
+  ];
+  const ANIMATIONS = [
+    { id: '', label: 'None' },
+    { id: 'fade', label: 'Fade' },
+    { id: 'slide', label: 'Slide up' },
+    { id: 'pop', label: 'Pop' },
+    { id: 'typewriter', label: 'Typewriter' }
+  ];
   const RECT_TYPES = new Set(['rect', 'ellipse', 'highlight', 'blur', 'image', 'zoom']);
   const FIXED_TYPES = new Set(['caption']); // drawn in output space (not affected by zoom)
   const mctx = document.createElement('canvas').getContext('2d');
@@ -23,7 +41,34 @@
   const uid = () => Math.random().toString(36).slice(2, 10);
   const normRect = (o) => ({ x: Math.min(o.x, o.x + o.w), y: Math.min(o.y, o.y + o.h), w: Math.abs(o.w), h: Math.abs(o.h) });
 
-  function font(o) { return `${o.type === 'caption' || o.bold ? '600 ' : ''}${Math.round(o.fontSize)}px "Segoe UI", Arial, sans-serif`; }
+  function font(o) {
+    const fam = o.fontFamily || FONT_FAMILIES[0].css;
+    return `${o.type === 'caption' || o.bold ? '600 ' : ''}${Math.round(o.fontSize)}px ${fam}`;
+  }
+  // Entrance/exit animation for text & caption objects during actual playback (not while editing/paused).
+  // Returns { alpha, dy, scale, reveal } where reveal<1 means only the first fraction of the text is shown (typewriter).
+  function textAnimState(o, t, playing) {
+    const none = { alpha: 1, dy: 0, scale: 1, reveal: 1 };
+    if (!playing || !o.anim) return none;
+    const dur = Math.max(0.05, o.t1 - o.t0), e = Math.min(0.45, dur / 3);
+    const ease = (x) => x * x * (3 - 2 * x);
+    let inP = 1, outP = 1;
+    if (t < o.t0 + e) inP = (t - o.t0) / e;
+    if (t > o.t1 - e) outP = (o.t1 - t) / e;
+    const inE = ease(Math.max(0, Math.min(1, inP))), outE = ease(Math.max(0, Math.min(1, outP)));
+    const envelope = Math.min(inE, outE);
+    switch (o.anim) {
+      case 'fade': return { alpha: envelope, dy: 0, scale: 1, reveal: 1 };
+      case 'slide': return { alpha: envelope, dy: (1 - inE) * 18, scale: 1, reveal: 1 };
+      case 'pop': return { alpha: envelope, dy: 0, scale: Math.min(1, 0.55 + 0.45 * inE) * (outE < 1 ? Math.max(0.01, outE) : 1), reveal: 1 };
+      case 'typewriter': {
+        const text = String(o.text || ''); const speed = 16;
+        const shown = text.length ? Math.max(1, Math.min(text.length, Math.floor((t - o.t0) * speed) + 1)) : 1;
+        return { alpha: outE, dy: 0, scale: 1, reveal: text.length ? shown / text.length : 1 };
+      }
+      default: return none;
+    }
+  }
   function textMetrics(o) {
     mctx.font = font(o);
     const lines = String(o.text || ' ').split('\n');
@@ -93,18 +138,28 @@
       }
       case 'image': { const r = normRect(o); const im = getImg(o.src); if (im.complete && im.naturalWidth) ctx.drawImage(im, r.x, r.y, r.w, r.h); break; }
       case 'text': {
+        const anim = textAnimState(o, env.t, env.playing);
+        if (anim.alpha <= 0.002) break;
         const m = textMetrics(o); ctx.font = font(o); ctx.textBaseline = 'top';
+        const text = anim.reveal < 1 ? String(o.text || '').slice(0, Math.max(1, Math.round(String(o.text || '').length * anim.reveal))) : String(o.text || ' ');
+        ctx.save(); ctx.globalAlpha = anim.alpha;
+        if (anim.scale !== 1 || anim.dy) { const cx = o.x + m.w / 2, cy = o.y + m.h / 2; ctx.translate(cx, cy + anim.dy); ctx.scale(anim.scale, anim.scale); ctx.translate(-cx, -cy); }
         if (o.bg) { const p = pad(o); ctx.fillStyle = 'rgba(0,0,0,0.68)'; ctx.beginPath(); ctx.roundRect(o.x - p, o.y - p, m.w + 2 * p, m.h + 2 * p, p); ctx.fill(); }
         ctx.fillStyle = o.color;
-        m.lines.forEach((l, i) => ctx.fillText(l, o.x, o.y + i * m.lh + o.fontSize * 0.1));
-        break;
+        text.split('\n').forEach((l, i) => ctx.fillText(l, o.x, o.y + i * m.lh + o.fontSize * 0.1));
+        ctx.restore(); break;
       }
       case 'caption': {
+        const anim = textAnimState(o, env.t, env.playing);
+        if (anim.alpha <= 0.002) break;
         const m = textMetrics(o), p = pad(o); ctx.font = font(o); ctx.textBaseline = 'top'; ctx.textAlign = 'center';
+        const text = anim.reveal < 1 ? String(o.text || '').slice(0, Math.max(1, Math.round(String(o.text || '').length * anim.reveal))) : String(o.text || ' ');
+        ctx.save(); ctx.globalAlpha = anim.alpha;
+        if (anim.scale !== 1 || anim.dy) { const cx = o.x, cy = o.y + m.h / 2; ctx.translate(cx, cy + anim.dy); ctx.scale(anim.scale, anim.scale); ctx.translate(-cx, -cy); }
         ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.beginPath(); ctx.roundRect(o.x - m.w / 2 - p * 1.5, o.y - p, m.w + 3 * p, m.h + 2 * p, p); ctx.fill();
         ctx.fillStyle = o.color;
-        m.lines.forEach((l, i) => ctx.fillText(l, o.x, o.y + i * m.lh + o.fontSize * 0.1));
-        break;
+        text.split('\n').forEach((l, i) => ctx.fillText(l, o.x, o.y + i * m.lh + o.fontSize * 0.1));
+        ctx.restore(); break;
       }
       case 'step': {
         const r = o.fontSize * 0.85; ctx.fillStyle = o.color; ctx.beginPath(); ctx.arc(o.x, o.y, r, 0, Math.PI * 2); ctx.fill();
@@ -116,17 +171,29 @@
       case 'zoom': {
         if (!env.editing) break;
         const r = normRect(o); const k = 1 / (env.viewScale || 1);
-        ctx.setLineDash([8 * k, 6 * k]); ctx.lineWidth = 2 * k; ctx.strokeStyle = '#22d3ee'; ctx.strokeRect(r.x, r.y, r.w, r.h); ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(34,211,238,.9)'; ctx.font = `600 ${Math.round(13 * k)}px "Segoe UI"`; ctx.textBaseline = 'top';
-        ctx.fillText(`Zoom ${(env.W / Math.max(1, r.w)).toFixed(1)}×`, r.x + 6 * k, r.y + 5 * k); break;
+        const isActive = !env.activeZoomId || o.id === env.activeZoomId;
+        ctx.setLineDash([8 * k, 6 * k]); ctx.lineWidth = 2 * k;
+        ctx.strokeStyle = isActive ? '#22d3ee' : '#f59e0b';
+        ctx.strokeRect(r.x, r.y, r.w, r.h); ctx.setLineDash([]);
+        ctx.fillStyle = isActive ? 'rgba(34,211,238,.9)' : 'rgba(245,158,11,.95)';
+        ctx.font = `600 ${Math.round(13 * k)}px "Segoe UI"`; ctx.textBaseline = 'top';
+        const label = isActive ? `Zoom ${(env.W / Math.max(1, r.w)).toFixed(1)}×`
+          : `Zoom ${(env.W / Math.max(1, r.w)).toFixed(1)}× — overlapped, not applied`;
+        ctx.fillText(label, r.x + 6 * k, r.y + 5 * k); break;
       }
     }
     ctx.restore();
   }
 
+  // The single zoom object that is actually in effect at time t (only one can apply at once;
+  // when two zoom regions overlap in time, the earliest one in the list wins and the rest are inert).
+  function activeZoomAt(objects, t) {
+    return objects.find(o => o.type === 'zoom' && t >= o.t0 && t <= o.t1) || null;
+  }
+
   // Zoom: returns the visible source rect at time t (eased in/out), or null
   function zoomRectAt(objects, t, W, H) {
-    const z = objects.find(o => o.type === 'zoom' && t >= o.t0 && t <= o.t1);
+    const z = activeZoomAt(objects, t);
     if (!z) return null;
     const r = normRect(z), d = z.t1 - z.t0, e = Math.min(0.6, d / 3);
     let p = 1;
@@ -146,7 +213,8 @@
     const z = s.zoom ? zoomRectAt(s.objects, s.t, W, H) : null;
     if (z) ctx.setTransform(W / z.w, 0, 0, H / z.h, -z.x * W / z.w, -z.y * H / z.h);
     if (s.source) { try { ctx.drawImage(s.source, 0, 0, W, H); } catch { } }
-    const env = { source: s.source, W, H, editing: s.editing, viewScale: s.viewScale };
+    const activeZoom = s.editing ? activeZoomAt(s.objects, s.t) : null;
+    const env = { source: s.source, W, H, editing: s.editing, viewScale: s.viewScale, activeZoomId: activeZoom && activeZoom.id, t: s.t, playing: !!s.zoom };
     const vis = s.objects.filter(o => visibleAt(o, s.t, s.isVideo));
     for (const o of vis) if (!FIXED_TYPES.has(o.type) && (o.type !== 'zoom' || s.editing)) drawObject(ctx, o, env);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -208,7 +276,7 @@
     constructor(canvas, opts) {
       this.c = canvas; this.o = opts; this.W = opts.W; this.H = opts.H; this.isVideo = !!opts.isVideo;
       this.objects = []; this.selId = null; this.tool = 'select';
-      this.style = { color: COLORS[0], stroke: Math.max(3, Math.round(Math.min(this.W, this.H) / 220)), fontSize: Math.max(16, Math.round(this.H * 0.032)) };
+      this.style = { color: COLORS[0], stroke: Math.max(3, Math.round(Math.min(this.W, this.H) / 220)), fontSize: Math.max(16, Math.round(this.H * 0.032)), fontFamily: FONT_FAMILIES[0].css };
       this.history = []; this.future = []; this.drag = null; this.crop = null; this._lastEditKey = null; this._lastEditAt = 0;
       imgListener = () => this.changed(false);
       canvas.addEventListener('pointerdown', e => this.down(e));
@@ -242,7 +310,23 @@
     addCaption(text) {
       const fs = Math.max(18, Math.round(this.H * 0.042));
       this.setTool('select');
-      return this.add({ id: uid(), type: 'caption', text: text || 'Caption text', color: '#ffffff', fontSize: fs, x: this.W / 2, y: this.H * 0.86 - fs, ...this.timeDefaults(3) });
+      return this.add({ id: uid(), type: 'caption', text: text || 'Caption text', color: '#ffffff', fontSize: fs, fontFamily: this.style.fontFamily, anim: '', x: this.W / 2, y: this.H * 0.86 - fs, ...this.timeDefaults(3) });
+    }
+
+    // Only one zoom region may be in effect at any instant. Whenever `obj` (a zoom) is created or
+    // its time range changes, trim or remove any other zoom whose time range now overlaps it, so the
+    // timeline never has two zooms silently fighting over the same moment.
+    enforceZoomNoOverlap(obj) {
+      if (!obj || obj.type !== 'zoom') return;
+      const minLen = 0.15;
+      this.objects = this.objects.filter(o => {
+        if (o === obj || o.type !== 'zoom') return true;
+        if (o.t1 <= obj.t0 || o.t0 >= obj.t1) return true; // no overlap
+        if (o.t0 >= obj.t0 && o.t1 <= obj.t1) return false; // fully covered by the new one -> drop
+        if (o.t0 < obj.t0 && o.t1 > obj.t1) { o.t1 = obj.t0; return (o.t1 - o.t0) >= minLen; } // new one sits inside -> keep only the earlier part
+        if (o.t0 < obj.t0) { o.t1 = obj.t0; return (o.t1 - o.t0) >= minLen; }
+        o.t0 = obj.t1; return (o.t1 - o.t0) >= minLen;
+      });
     }
 
     // ---- pointer
@@ -269,7 +353,7 @@
       let obj = null;
       switch (this.tool) {
         case 'text':
-          obj = { ...base, type: 'text', text: 'Text', fontSize: st.fontSize, bg: false, x: p.x, y: p.y - st.fontSize / 2 };
+          obj = { ...base, type: 'text', text: 'Text', fontSize: st.fontSize, fontFamily: st.fontFamily, anim: '', bg: false, x: p.x, y: p.y - st.fontSize / 2 };
           this.add(obj); this.setTool('select'); this.o.onSelect && this.o.onSelect(obj, { focusText: true }); return;
         case 'caption': { const c = this.addCaption(); this.o.onSelect && this.o.onSelect(c, { focusText: true }); return; }
         case 'step':
@@ -339,7 +423,7 @@
         else if (o.type === 'pen') tiny = false;
         else { Object.assign(o, normRect(o)); tiny = o.w < 4 || o.h < 4; }
         if (tiny) { this.objects = this.objects.filter(x => x !== o); this.selId = null; this.changed(false); this.o.onSelect && this.o.onSelect(null); return; }
-        if (o.type === 'zoom') Object.assign(o, clampRect(o, this.W, this.H));
+        if (o.type === 'zoom') { Object.assign(o, clampRect(o, this.W, this.H)); this.enforceZoomNoOverlap(o); }
         this.pushHistory(d.before); this.select(o); this.changed(); return;
       }
       if (d.before !== this.snapshot()) { this.pushHistory(d.before); this.changed(); this.o.onSelect && this.o.onSelect(this.selected()); }
@@ -368,7 +452,9 @@
       const now = performance.now();
       if (this._lastEditKey !== key + o.id || now - this._lastEditAt > 1200) this.pushHistory();
       this._lastEditKey = key + o.id; this._lastEditAt = now;
-      Object.assign(o, patch); this.changed();
+      Object.assign(o, patch);
+      if (o.type === 'zoom' && ('t0' in patch || 't1' in patch)) this.enforceZoomNoOverlap(o);
+      this.changed();
     }
     setStyle(patch) {
       Object.assign(this.style, patch);
@@ -378,6 +464,7 @@
         if ('color' in patch) p.color = patch.color;
         if ('stroke' in patch && 'stroke' in o) p.stroke = patch.stroke;
         if ('fontSize' in patch && 'fontSize' in o) p.fontSize = patch.fontSize;
+        if ('fontFamily' in patch && 'fontFamily' in o) p.fontFamily = patch.fontFamily;
         if (Object.keys(p).length) this.update(p, 'style' + Object.keys(p).join());
       }
     }
@@ -430,5 +517,5 @@
     return { x, y, w, h };
   }
 
-  window.Annot = { Annotator, renderScene, COLORS, bbox, zoomRectAt, getImg, uid, clone };
+  window.Annot = { Annotator, renderScene, COLORS, FONT_FAMILIES, ANIMATIONS, bbox, zoomRectAt, activeZoomAt, getImg, uid, clone };
 })();

@@ -52,12 +52,19 @@ function updateTime() {
   $('playhead').style.left = (r.offsetLeft + now() / duration * r.clientWidth) + 'px';
   $('play').innerHTML = icon(video.paused ? 'play' : 'pause');
 }
-async function togglePlay() {
+function togglePlay() {
+  // video.play() must be called synchronously, in direct response to the click/keypress, or
+  // Chromium's autoplay policy can silently reject it once an `await` (e.g. resuming the audio
+  // context) separates the call from the user gesture — that's what made clicking the button
+  // appear to do nothing while the Space-bar shortcut (issued the same way) happened to work.
   if (exporting) return;
   if (video.paused) {
-    ensureAudio(); if (audio.ac.state === 'suspended') await audio.ac.resume();
     if (now() >= trimEnd - 0.05 || now() < trimStart) video.currentTime = trimStart;
-    ann.select(null); await video.play().catch(() => { });
+    ann.select(null);
+    const playPromise = video.play();
+    const a = ensureAudio();
+    if (a.ac.state === 'suspended') a.ac.resume().catch(() => { });
+    if (playPromise) playPromise.catch(() => { });
   } else video.pause();
   mark();
 }
@@ -128,6 +135,7 @@ function buildLanes() {
       };
       const up = () => {
         bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up);
+        if (moved && o.type === 'zoom') ann.enforceZoomNoOverlap(o);
         if (moved && before !== ann.snapshot()) { ann.pushHistory(before); ann.changed(); }
         else if (!moved && !(o.t0 <= now() && now() <= o.t1)) seek(o.t0);
       };
@@ -176,7 +184,7 @@ async function exportVideo() {
   const octx = out.getContext('2d');
   const stream = out.captureStream(30);
   a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(3e6, EW * EH * 30 * 0.1))), audioBitsPerSecond: 128000 });
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(1e6, EW * EH * 30 * Number($('expQ').value || 0.05)))), audioBitsPerSecond: 96000 });
   const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 
   const modal = document.createElement('div'); modal.className = 'modal';

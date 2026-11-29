@@ -41,10 +41,14 @@
       <div class="sec"><div class="h">Colour</div><div class="swatches" id="pp-sw"></div>
         <div class="row" style="margin-top:8px"><input type="color" id="pp-color" title="Custom colour"><span class="muted">custom</span></div></div>
       <div class="sec" id="pp-stroke-sec"><div class="h">Line width <span id="pp-stroke-v" class="muted"></span></div><input type="range" id="pp-stroke" min="1" max="30"></div>
-      <div class="sec" id="pp-font-sec"><div class="h">Text size <span id="pp-font-v" class="muted"></span></div><input type="range" id="pp-font" min="10" max="160"></div>
+      <div class="sec" id="pp-font-sec"><div class="h">Text size <span id="pp-font-v" class="muted"></span></div><input type="range" id="pp-font" min="10" max="160">
+        <div class="h" id="pp-fontfam-label" style="margin-top:10px">Font</div>
+        <select id="pp-fontfam" style="width:100%"></select></div>
       <div class="sec hidden" id="pp-text-sec"><div class="h">Text</div><textarea id="pp-text" rows="3"></textarea>
         <label class="row" id="pp-bg-row" style="margin-top:6px"><input type="checkbox" id="pp-bg"> Dark background</label>
-        <label class="row" style="margin-top:4px"><input type="checkbox" id="pp-bold"> Bold</label></div>
+        <label class="row" style="margin-top:4px"><input type="checkbox" id="pp-bold"> Bold</label>
+        <div class="h" id="pp-anim-label" style="margin-top:10px">Animation</div>
+        <select id="pp-anim" style="width:100%"></select></div>
       <div class="sec hidden" id="pp-step-sec"><div class="h">Step number</div><input type="number" id="pp-step" min="0" max="999"></div>
       <div class="sec hidden" id="pp-blur-sec"><div class="h">Blur strength</div><input type="range" id="pp-blur" min="4" max="60"></div>
       <div class="sec hidden" id="pp-time-sec"><div class="h">Visible from → to</div>
@@ -68,6 +72,12 @@
     $('pp-color').oninput = (e) => { ann.setStyle({ color: e.target.value }); refresh(); };
     $('pp-stroke').oninput = (e) => { ann.setStyle({ stroke: +e.target.value }); refresh(); };
     $('pp-font').oninput = (e) => { ann.setStyle({ fontSize: +e.target.value }); refresh(); };
+    const famSel = $('pp-fontfam');
+    Annot.FONT_FAMILIES.forEach(f => { const o = document.createElement('option'); o.value = f.css; o.textContent = f.label; o.style.fontFamily = f.css; famSel.appendChild(o); });
+    famSel.onchange = (e) => { ann.setStyle({ fontFamily: e.target.value }); refresh(); };
+    const animSel = $('pp-anim');
+    Annot.ANIMATIONS.forEach(a => { const o = document.createElement('option'); o.value = a.id; o.textContent = a.label; animSel.appendChild(o); });
+    animSel.onchange = (e) => ann.update({ anim: e.target.value }, 'anim');
     $('pp-text').oninput = (e) => ann.update({ text: e.target.value }, 'text');
     $('pp-bg').onchange = (e) => ann.update({ bg: e.target.checked }, 'bg');
     $('pp-bold').onchange = (e) => ann.update({ bold: e.target.checked }, 'bold');
@@ -99,11 +109,16 @@
       const fsz = o && 'fontSize' in o ? o.fontSize : st.fontSize;
       $('pp-stroke').value = stroke; $('pp-stroke-v').textContent = Math.round(stroke) + 'px';
       $('pp-font').value = fsz; $('pp-font-v').textContent = Math.round(fsz) + 'px';
+      const fam = o && 'fontFamily' in o ? o.fontFamily : st.fontFamily;
+      if (fam) famSel.value = fam;
       const t = o ? o.type : ann.tool;
       show('pp-stroke-sec', ['rect', 'ellipse', 'arrow', 'pen', 'select'].includes(t) && (!o || 'stroke' in o));
       show('pp-font-sec', ['text', 'caption', 'step'].includes(t) || (!o && ann.tool === 'select'));
-      show('pp-text-sec', !!o && (o.type === 'text' || o.type === 'caption'));
+      const isTextLike = !!o && (o.type === 'text' || o.type === 'caption');
+      show('pp-fontfam-label', t !== 'step'); famSel.classList.toggle('hidden', t === 'step');
+      show('pp-text-sec', isTextLike);
       show('pp-bg-row', !!o && o.type === 'text');
+      show('pp-anim-label', isTextLike && !!opts.isVideo); animSel.classList.toggle('hidden', !(isTextLike && opts.isVideo));
       show('pp-step-sec', !!o && o.type === 'step');
       show('pp-blur-sec', !!o && o.type === 'blur');
       show('pp-time-sec', !!o && !!opts.isVideo);
@@ -112,6 +127,7 @@
         $('pp-kind').textContent = NAMES[o.type] || 'Selected';
         if ('text' in o && document.activeElement !== $('pp-text')) $('pp-text').value = o.text;
         $('pp-bg').checked = !!o.bg; $('pp-bold').checked = !!o.bold;
+        if (isTextLike) animSel.value = o.anim || '';
         if (o.type === 'step') $('pp-step').value = o.n;
         if (o.type === 'blur') $('pp-blur').value = o.strength || 14;
         if (opts.isVideo) {

@@ -16,11 +16,12 @@
 - **No network access.** All outbound requests are blocked inside the app (`session.webRequest` allows only the app's internal `clipnote://` scheme, `data:` and `blob:`).
 - No telemetry, analytics, crash reporting, auto-update or cloud upload. Nothing leaves the machine unless the user attaches a file somewhere themselves.
 - Microphone/screen capture only starts after the user clicks *Record* and picks a source; a countdown and a visible red timer show while recording.
+- The QA-to-Word feature only writes files the user chooses (default `Documents\\ClipNote`); it does not need Word installed and does not automate Word.
 - Includes a **Blur** tool so users can redact credentials/PII before sharing.
 
 ## Technology
 - Electron 45.5 (Chromium + Node.js), MIT-licensed. Recording uses the standard Windows screen-capture APIs via Chromium (`getDisplayMedia` / `MediaRecorder`, H.264 MP4 output).
-- No third-party runtime dependencies beyond Electron. Build-time only: `electron-builder`, `resedit` (MIT).
+- One bundled runtime library, `docx` 9.5.1 (MIT), used only to write local Word (.docx) reports; it makes no network calls. No other third-party runtime dependencies beyond Electron. Build-time only: `electron-builder`, `resedit` (MIT).
 - Hardened renderer: `contextIsolation`, `sandbox`, `nodeIntegration: false`, strict Content-Security-Policy, navigation and pop-ups blocked, permission requests only granted to the app's own pages, IPC calls checked against the app origin.
 - Full source code (~2,000 lines of JavaScript/HTML/CSS) is included for review.
 

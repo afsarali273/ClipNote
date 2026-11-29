@@ -6,6 +6,17 @@ $('btnRecord').onclick = () => api.record();
 $('btnRegion').onclick = () => api.screenshotRegion();
 $('btnFull').onclick = () => api.screenshotFull();
 $('btnMenu').onclick = () => api.toolbarMenu();
+$('btnQa').onclick = () => api.qaMenu();
+let flashTimer = null;
+api.onQaState((st) => {
+  const b = $('btnQa');
+  b.classList.toggle('on', st.active); b.classList.toggle('warn', !!st.error);
+  b.title = st.active ? `QA session: ${st.title} – ${st.count} screenshot(s). Click for options.` + (st.error ? '\n⚠ ' + st.error : '') : 'QA session: screenshots → Word report';
+  const base = st.active ? `QA ${st.count} · p${st.page}` : 'QA';
+  $('qaLbl').textContent = st.flash || base;
+  clearTimeout(flashTimer);
+  if (st.flash) flashTimer = setTimeout(() => { $('qaLbl').textContent = base; }, 2500);
+});
 $('btnHide').onclick = () => api.hideToolbar();
 
 function show(state) {
@@ -16,6 +27,13 @@ function show(state) {
 const rec = {
   recorder: null, streams: [], audioCtx: null, micGain: null, analyser: null,
   startedAt: 0, pausedAt: 0, pausedTotal: 0, paused: false, micMuted: false, timerId: null, levelId: null, discard: false
+};
+
+// bits-per-pixel-per-frame, fps and audio bitrate per quality preset (Balanced is ~45% smaller than the old fixed setting)
+const QUALITY = {
+  high: { bpp: 0.09, fps: 30, abps: 128000, min: 2.5e6, max: 16e6 },
+  balanced: { bpp: 0.05, fps: 30, abps: 96000, min: 1.5e6, max: 8e6 },
+  small: { bpp: 0.03, fps: 20, abps: 64000, min: 0.8e6, max: 4e6 }
 };
 
 function pickMime() {
@@ -40,7 +58,7 @@ api.onRecBegin(async (opts) => {
   try {
     // 1) screen (+ optional system audio, provided by the main process handler)
     const display = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 30, max: 30 } },
+      video: { frameRate: { ideal: (QUALITY[opts.quality] || QUALITY.balanced).fps, max: (QUALITY[opts.quality] || QUALITY.balanced).fps } },
       audio: !!opts.systemAudio
     });
     rec.streams = [display];
@@ -77,8 +95,9 @@ api.onRecBegin(async (opts) => {
     const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
     const settings = display.getVideoTracks()[0].getSettings();
     const px = (settings.width || 1920) * (settings.height || 1080);
+    const Q = QUALITY[opts.quality] || QUALITY.balanced;
     const recorder = new MediaRecorder(stream, {
-      mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(2.5e6, px * 30 * 0.09))), audioBitsPerSecond: 128000
+      mimeType, videoBitsPerSecond: Math.round(Math.min(Q.max, Math.max(Q.min, px * Q.fps * Q.bpp))), audioBitsPerSecond: Q.abps
     });
     rec.recorder = recorder; rec.discard = false;
 

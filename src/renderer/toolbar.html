@@ -21,6 +21,9 @@
   .paused .dot { background: var(--warn); animation: none; }
   @keyframes blink { 50% { opacity: .25; } }
   .countdown { font: 700 22px/1 "Segoe UI"; flex: 1; text-align: center; -webkit-app-region: drag; }
+  .pill button.qa.on { background: #1d4ed8; color: #fff; }
+  .pill button.qa.on:hover { background: #2563eb; }
+  .pill button.qa.warn { box-shadow: inset 0 0 0 2px var(--warn); }
   .hidden { display: none !important; }
   .level { width: 40px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
   .level i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s; }
@@ -36,6 +39,7 @@
     <div class="sep"></div>
     <button id="btnRegion" title="Region screenshot (Ctrl+Alt+S)" data-icon="region"><span>Snip</span></button>
     <button id="btnFull" title="Full-screen screenshot (Ctrl+Alt+F)" data-icon="monitor"><span>Screen</span></button>
+    <button id="btnQa" class="qa" title="QA session: screenshots → Word report" data-icon="word"><span id="qaLbl">QA</span></button>
     <div class="sep"></div>
     <button id="btnMenu" title="More" data-icon="more"></button>
     <button id="btnHide" title="Hide to tray (click tray icon to bring back)" data-icon="close"></button>
