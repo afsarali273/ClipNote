@@ -199,10 +199,11 @@ function openWindow(page, payload, opts = {}) {
   return win;
 }
 
-function openVideoEditor(filePath, durationHint) {
+function openVideoEditor(filePath, durationHint, recordedVoice) {
   const id = registerMedia(filePath);
   return openWindow('video-editor.html', {
-    mediaUrl: `${ORIGIN}/media/${id}`, path: filePath, name: path.basename(filePath), durationHint: durationHint || 0
+    mediaUrl: `${ORIGIN}/media/${id}`, path: filePath, name: path.basename(filePath), durationHint: durationHint || 0,
+    recordedVoice: recordedVoice || null // voice preset used while recording (null = unknown / no mic)
   }, { title: `${APP_NAME} – Video editor – ${path.basename(filePath)}`, maximize: true });
 }
 
@@ -566,7 +567,7 @@ function setupIpc() {
     if (discard) { try { fs.unlinkSync(tmp); } catch { } return null; }
     const final = path.join(videoDir(), `Recording_${stamp()}.${recording.ext}`);
     fs.renameSync(tmp, final);
-    openVideoEditor(final, duration);
+    openVideoEditor(final, duration, settings.mic ? settings.voicePreset : null);
     return final;
   });
 

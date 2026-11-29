@@ -171,6 +171,18 @@ The **Voice** row in the recording setup cleans up your microphone while you rec
 
 The level meter on the toolbar shows the enhanced level.
 
+**After recording**, the video editor has the same controls in the bar under the video. They apply to playback (so you hear the result straight away) and to the exported video, and are saved with your other edits:
+
+| Control | What it does |
+|---|---|
+| **Voice** | Off (as recorded), Natural or Studio. Off is the default, because recordings made with Enhance on are already processed. |
+| **Volume** | −20 to +18 dB, with a limiter so it cannot distort. |
+| **Normalize** | Measures the speech in the trimmed part of the recording and sets Volume so it plays at a consistent, comfortable level. |
+| **No audio** | Exports the video without sound. |
+| **Mute** | Silences your speakers while editing. It does not affect the export. |
+
+The editor cannot add the background-noise suppression that runs while recording. For the cleanest sound, record with Enhance on.
+
 ### Video editor
 
 ![Video editor](docs/images/video-editor.png)

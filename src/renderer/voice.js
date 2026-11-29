@@ -26,7 +26,8 @@
     };
   }
 
-  // Returns { output, setBoost(db) }. `input` is any AudioNode carrying the mic.
+  // Connects `input` (any AudioNode carrying the voice) into a new chain and returns
+  // { first, output, setBoost(db) }: `first` is the node `input` feeds, so the chain can be detached later.
   async function build(ctx, input, o) {
     const p = PRESETS[o.voicePreset] || null;
     const boost = ctx.createGain();
@@ -36,7 +37,7 @@
     if (!p) { // raw mic, boost only (+ limiter so the boost cannot clip)
       boost.gain.value = dbToGain(extra);
       input.connect(boost); boost.connect(limiter);
-      return { output: limiter, setBoost: (db) => { boost.gain.value = dbToGain(Number(db) || 0); } };
+      return { first: boost, output: limiter, setBoost: (db) => { boost.gain.value = dbToGain(Number(db) || 0); } };
     }
     const hpf = ctx.createBiquadFilter(); hpf.type = 'highpass'; hpf.frequency.value = p.hpf; hpf.Q.value = 0.707;
     let gate = null;
@@ -54,7 +55,7 @@
 
     const chain = [input, hpf, gate, mud, presence, air, comp, boost, limiter].filter(Boolean);
     for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
-    return { output: limiter, setBoost: (db) => { boost.gain.value = dbToGain(p.makeup + (Number(db) || 0)); } };
+    return { first: hpf, output: limiter, setBoost: (db) => { boost.gain.value = dbToGain(p.makeup + (Number(db) || 0)); } };
   }
 
   window.VoiceFX = { PRESETS, LABELS, constraints, build };
