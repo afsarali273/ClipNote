@@ -9,7 +9,7 @@ const voice = { preset: 'off', volume: 0, noAudio: false }; // saved in the proj
 const FRAME = 1 / 30;
 // face cam: separate camera track kept in sync with the screen video and composited when drawing (see facecam.js)
 const cam = { el: null, offset: 0, cfg: null };
-const BAR_COLORS = { camseg: '#34d399', rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
+const BAR_COLORS = { cut: '#ef4444', mute: '#f59e0b', camseg: '#34d399', rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
 
 // ------------------------------------------------------------------ rendering
 const now = () => video.currentTime || 0;
@@ -24,6 +24,25 @@ function render() {
 function composeFinal(c, w, h) {
   FaceCam.compose(c, w, h, cam.el, cam.cfg, (cc, src) => Annot.renderScene(cc, { source: src || video, W: w, H: h, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false }), false, camSegs(), now());
 }
+// ---- cut-out and muted sections (timeline bars of type 'cut' / 'mute')
+const cutsMerged = () => {
+  const cs = ann ? ann.objects.filter(o => o.type === 'cut').map(o => [o.t0, o.t1]).sort((a, b) => a[0] - b[0]) : [], out = [];
+  for (const c of cs) { const l = out[out.length - 1]; if (l && c[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], c[1]); else out.push([c[0], c[1]]); }
+  return out;
+};
+const inMute = (t) => !!ann && ann.objects.some(o => o.type === 'mute' && t >= o.t0 && t < o.t1);
+// removed time inside [trimStart, t]
+function cutBefore(t) { let s = 0; for (const [a, b] of cutsMerged()) s += Math.max(0, Math.min(b, t, trimEnd) - Math.max(a, trimStart)); return s; }
+const finalLength = () => Math.max(0, trimEnd - trimStart - cutBefore(trimEnd));
+// While playing (and while exporting) jump over cut sections and silence muted ones.
+function applySections() {
+  const t = now(), c = cutsMerged().find(([a, b]) => t >= a - 0.001 && t < b - 0.001);
+  if (c && !video.paused) {
+    if (c[1] >= trimEnd - 0.01) { if (!exporting) { video.pause(); video.currentTime = trimEnd; } else video.currentTime = trimEnd; }
+    else video.currentTime = c[1];
+  }
+  if (audio) { const g = inMute(t) || !!c ? 0 : 1; if (audio.secGain !== g) { audio.secGain = g; audio.fxOut.gain.setTargetAtTime(g, audio.ac.currentTime, 0.008); } }
+}
 const camSegs = () => ann ? ann.objects.filter(o => o.type === 'camseg') : [];
 // keep the camera element at (video time - offset); small drift is corrected while playing
 function camSync(force) {
@@ -35,7 +54,7 @@ function camSync(force) {
 function loop() {
   const playing = !video.paused && !video.ended;
   if (playing && !exporting && now() >= trimEnd - 0.005) { video.pause(); video.currentTime = trimEnd; }
-  if (playing) camSync(false);
+  if (playing) { applySections(); camSync(false); } else if (audio && audio.secGain === 0) applySections();
   if (playing || dirty) { dirty = false; render(); updateTime(); }
   requestAnimationFrame(loop);
 }
@@ -61,7 +80,7 @@ function ensureAudio() {
   src.connect(fxIn); fxIn.connect(fxOut); fxOut.connect(preview); preview.connect(ac.destination); fxOut.connect(dest);
   // fxIn -> fxOut is the direct path until the voice chain is built
   preview.gain.value = $('mute').checked ? 0 : 1;
-  audio = { ac, src, fxIn, fxOut, preview, dest, chain: null, ready: Promise.resolve() };
+  audio = { ac, src, fxIn, fxOut, preview, dest, chain: null, ready: Promise.resolve(), secGain: 1 };
   applyVoice();
   return audio;
 }
@@ -121,7 +140,8 @@ async function normalize() {
 
 // ------------------------------------------------------------------ transport
 function updateTime() {
-  $('time').innerHTML = `<b>${UI.fmt(now())}</b> / ${UI.fmt(duration)}`;
+  const fin = finalLength();
+  $('time').innerHTML = `<b>${UI.fmt(now())}</b> / ${UI.fmt(duration)}` + (Math.abs(fin - duration) > 0.05 ? ` <span title="Length of the exported video after trimming and cutting" style="color:var(--warn)">→ ${UI.fmt(fin)}</span>` : '');
   const r = $('ruler'); if (!duration) return;
   $('playhead').style.left = (r.offsetLeft + now() / duration * r.clientWidth) + 'px';
   $('play').innerHTML = icon(video.paused ? 'play' : 'pause');
@@ -160,6 +180,9 @@ function buildRuler() {
   const a = document.createElement('div'); a.className = 'trimmed'; a.style.left = '0'; a.style.width = (trimStart / duration * 100) + '%';
   const b = document.createElement('div'); b.className = 'trimmed'; b.style.left = (trimEnd / duration * 100) + '%'; b.style.right = '0';
   r.append(a, b);
+  for (const [a, b] of cutsMerged()) { // cut-out parts: red hatch on the ruler
+    const d = document.createElement('div'); d.className = 'cutmark'; d.style.left = (Math.max(0, a) / duration * 100) + '%'; d.style.width = (Math.max(0, Math.min(duration, b) - Math.max(0, a)) / duration * 100) + '%'; r.appendChild(d);
+  }
   const hi = document.createElement('div'); hi.className = 'trimh'; hi.title = 'Drag to trim start'; hi.style.left = (trimStart / duration * 100) + '%';
   const ho = document.createElement('div'); ho.className = 'trimh'; ho.title = 'Drag to trim end'; ho.style.left = (trimEnd / duration * 100) + '%';
   dragEl(hi, (t) => { trimStart = Math.min(t, trimEnd - 0.2); seek(trimStart); buildRuler(); }, () => saveSoon());
@@ -184,7 +207,7 @@ function buildLanes() {
     const lane = document.createElement('div'); lane.className = 'lane'; lane.style.width = width + 'px';
     const bar = document.createElement('div'); bar.className = 'bar' + (o.id === ann.selId ? ' sel' : '');
     bar.style.background = BAR_COLORS[o.type] || '#ccc';
-    const label = o.type === 'camseg' ? 'Camera: ' + (UI.CAM_MODES[o.mode] || o.mode) : (UI.NAMES[o.type] || o.type) + (o.text ? ': ' + o.text.split('\n')[0] : o.type === 'step' ? ' ' + o.n : '');
+    const label = o.type === 'cut' ? 'Cut out' : o.type === 'mute' ? 'Muted' : o.type === 'camseg' ? 'Camera: ' + (UI.CAM_MODES[o.mode] || o.mode) : (UI.NAMES[o.type] || o.type) + (o.text ? ': ' + o.text.split('\n')[0] : o.type === 'step' ? ' ' + o.n : '');
     bar.textContent = label; bar.title = `${label}\n${UI.fmt(o.t0)} → ${UI.fmt(o.t1)}`;
     const place = () => { bar.style.left = (o.t0 / duration * 100) + '%'; bar.style.width = Math.max(0.3, (o.t1 - o.t0) / duration * 100) + '%'; };
     place();
@@ -205,7 +228,7 @@ function buildLanes() {
         if (mode === 'm') { const len = g.t1 - g.t0; o.t0 = Math.max(0, Math.min(duration - len, g.t0 + dt)); o.t1 = o.t0 + len; }
         else if (mode === 'l') o.t0 = Math.max(0, Math.min(o.t1 - 0.1, g.t0 + dt));
         else o.t1 = Math.min(duration, Math.max(o.t0 + 0.1, g.t1 + dt));
-        place(); seek(mode === 'r' ? o.t1 - 0.01 : o.t0); props.refresh();
+        place(); seek(mode === 'r' ? o.t1 - 0.01 : o.t0); props.refresh(); if (o.type === 'cut') buildRuler();
       };
       const up = () => {
         bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up);
@@ -274,8 +297,9 @@ async function exportVideo() {
   rec.start(1000);
   await video.play().catch(() => { });
   const timer = setInterval(() => {
+    applySections();
     draw();
-    const p = Math.min(1, (now() - trimStart) / Math.max(0.01, trimEnd - trimStart));
+    const p = Math.min(1, (now() - trimStart - cutBefore(now())) / Math.max(0.01, finalLength()));
     modal.querySelector('#xp').style.width = (p * 100) + '%'; modal.querySelector('#xpl').textContent = Math.round(p * 100) + '%';
     if (now() >= trimEnd - 0.01 || video.ended) finish();
   }, 1000 / 30);
@@ -344,7 +368,7 @@ function onDuration(d) {
 
   ann = new Annot.Annotator(cv, {
     W, H, isVideo: true, getTime: now, getDuration: () => duration,
-    onChange: (structural) => { mark(); props && props.refresh(); if (structural) { buildLanes(); saveSoon(); } },
+    onChange: (structural) => { mark(); props && props.refresh(); if (structural) { buildLanes(); buildRuler(); saveSoon(); } },
     onSelect: (o, f) => { props && props.refresh(f); buildLanes(); mark(); },
     onTool: (t) => { rail && rail.setActive(t); props && props.refresh(); }
   });
@@ -483,6 +507,18 @@ $('back').onclick = () => { video.pause(); seek(now() - FRAME); };
 $('fwd').onclick = () => { video.pause(); seek(now() + FRAME); };
 $('trimIn').onclick = () => { trimStart = Math.min(now(), trimEnd - 0.2); buildRuler(); saveSoon(); };
 $('trimOut').onclick = () => { trimEnd = Math.max(now(), trimStart + 0.2); buildRuler(); saveSoon(); };
+function addSection(type) {
+  if (!ann || !duration) return;
+  video.pause();
+  const t0 = Math.max(trimStart, Math.min(now(), trimEnd - 0.3));
+  const t1 = Math.min(trimEnd, t0 + 2);
+  const o = ann.add({ id: (type === 'cut' ? 'cu' : 'mu') + Date.now().toString(36), type, t0, t1 });
+  ann.changed(); buildRuler();
+  UI.toast(type === 'cut' ? 'Cut out added at the playhead: drag the bar (or its edges) over the part to remove' : 'Muted part added at the playhead: drag the bar (or its edges) over the part to silence', 4500);
+  return o;
+}
+$('cutBtn').onclick = () => addSection('cut');
+$('muteBtn').onclick = () => addSection('mute');
 $('trimReset').onclick = () => { trimStart = 0; trimEnd = duration; buildRuler(); saveSoon(); };
 $('vPreset').onchange = () => setVoice({ preset: $('vPreset').value });
 $('vVol').oninput = () => { voice.volume = Number($('vVol').value) || 0; voiceUi(); if (audio && audio.chain) audio.chain.setBoost(voice.volume); };
@@ -514,6 +550,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '.') { $('fwd').click(); return; }
   if (e.key === '[') { $('trimIn').click(); return; }
   if (e.key === ']') { $('trimOut').click(); return; }
+  if (!ctrl && !e.altKey && k === 'm') { $('muteBtn').click(); return; }
   if (e.key === 'Home') { seek(trimStart); return; }
   if (e.key === 'End') { seek(trimEnd); return; }
   if (!ann.selected() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { video.pause(); seek(now() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1)); return; }

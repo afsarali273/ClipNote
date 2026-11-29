@@ -263,6 +263,9 @@ Camera access needs no admin rights. On Windows, check **Settings → Privacy & 
 - Add captions, text, arrows, boxes, blur, step markers, and images, the same as the image editor.
 - **Zoom** regions: drag over an area and it zooms in and out smoothly during playback and in the export.
 - Trim the start and end with `[` and `]`. Step frames with `,` and `.`. Play or pause with `Space`.
+- **Cut out a section** you don't want, from the middle of the video: move the playhead to where it starts and click **Cut out**. A red bar appears in the timeline and the part is hatched on the ruler. Drag the bar (or its edges) over exactly the part to remove, or type the start and end times in the right panel (use **⟵ now** to take the playhead). The video and its sound skip that part in playback and in the export, and the time display shows the final length (for example `0:07.9 → 0:05.9`).
+- **Mute part** silences a section while the video keeps playing, for example a cough or something said by mistake. It adds an amber bar that you adjust the same way. Press `M` to add one.
+- To get a cut or muted part back, select its bar and press **Delete** (or Undo). Nothing is removed from the original recording until you export.
 - **Export video** renders everything to a new MP4. Your edits also auto-save next to the recording as `*.clipnote.json`, so you can reopen and change them later.
 
 ---

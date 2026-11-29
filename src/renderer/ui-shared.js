@@ -32,7 +32,7 @@
     };
   }
 
-  const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow', pen: 'Drawing', highlight: 'Highlight', blur: 'Blur', text: 'Text', caption: 'Caption', step: 'Step', image: 'Image', zoom: 'Zoom', camseg: 'Camera' };
+  const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow', pen: 'Drawing', highlight: 'Highlight', blur: 'Blur', text: 'Text', caption: 'Caption', step: 'Step', image: 'Image', zoom: 'Zoom', camseg: 'Camera', cut: 'Cut out', mute: 'Muted audio' };
   const CAM_MODES = { hidden: 'Hide camera', face: 'Face only (full screen)', bubble: 'Bubble', side: 'Side by side' };
   const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
 
@@ -41,6 +41,7 @@
     el.innerHTML = `
       <div class="sec hidden" id="pp-cam-sec"><div class="h">Camera during this part</div><select id="pp-cammode" style="width:100%"></select>
         <div class="muted" style="margin-top:6px;font-size:11px">Drag the bar in the timeline, or set the times below. Outside these bars the camera uses the layout from the Camera panel.</div></div>
+      <div class="sec hidden" id="pp-seg-sec"><div class="muted" id="pp-seg-note" style="font-size:12px"></div></div>
       <div class="sec" id="pp-color-sec"><div class="h">Colour</div><div class="swatches" id="pp-sw"></div>
         <div class="row" style="margin-top:8px"><input type="color" id="pp-color" title="Custom colour"><span class="muted">custom</span></div></div>
       <div class="sec" id="pp-stroke-sec"><div class="h">Line width <span id="pp-stroke-v" class="muted"></span></div><input type="range" id="pp-stroke" min="1" max="30"></div>
@@ -120,14 +121,21 @@
       show('pp-stroke-sec', ['rect', 'ellipse', 'arrow', 'pen', 'select'].includes(t) && (!o || 'stroke' in o));
       show('pp-font-sec', ['text', 'caption', 'step'].includes(t) || (!o && ann.tool === 'select'));
       const isTextLike = !!o && (o.type === 'text' || o.type === 'caption');
-      show('pp-fontfam-label', t !== 'step'); famSel.classList.toggle('hidden', t === 'step');
+      const hideFam = t === 'step' || t === 'cut' || t === 'mute' || t === 'camseg';
+      show('pp-fontfam-label', !hideFam); famSel.classList.toggle('hidden', hideFam);
       show('pp-text-sec', isTextLike);
       show('pp-bg-row', !!o && o.type === 'text');
       show('pp-anim-label', isTextLike && !!opts.isVideo); animSel.classList.toggle('hidden', !(isTextLike && opts.isVideo));
       const isCam = !!o && o.type === 'camseg';
-      show('pp-cam-sec', isCam); show('pp-color-sec', !isCam);
+      const isSeg = !!o && (o.type === 'cut' || o.type === 'mute');
+      show('pp-seg-sec', isSeg);
+      if (isSeg) $('pp-seg-note').textContent = o.type === 'cut'
+        ? 'This part is removed from the video and its sound. Playback and the export skip it. Drag the bar or its edges in the timeline, or set the times below. Delete the bar to bring the part back.'
+        : 'The video keeps playing but this part is silent. Drag the bar or its edges in the timeline, or set the times below. Delete the bar to restore the sound.';
+      show('pp-cam-sec', isCam); show('pp-color-sec', !isCam && !isSeg);
+      if (isSeg) { show('pp-stroke-sec', false); show('pp-font-sec', false); }
       if (isCam) { show('pp-stroke-sec', false); show('pp-font-sec', false); $('pp-cammode').value = o.mode; }
-      $('pp-front').classList.toggle('hidden', isCam); $('pp-back').classList.toggle('hidden', isCam);
+      $('pp-front').classList.toggle('hidden', isCam || isSeg); $('pp-back').classList.toggle('hidden', isCam || isSeg);
       show('pp-step-sec', !!o && o.type === 'step');
       show('pp-blur-sec', !!o && o.type === 'blur');
       show('pp-time-sec', !!o && !!opts.isVideo);
