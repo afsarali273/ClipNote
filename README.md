@@ -155,8 +155,7 @@ Undo and redo are `Ctrl+Z` and `Ctrl+Y`.
 3. Optional: turn on the microphone (with a live level meter and mute), system audio, and a 3-second countdown.
 4. Pick a quality preset. **Balanced** is the default and produces files about half the size of the old setting.
 5. Click **Start recording**. Pause and resume as often as you like. The toolbar is hidden from the recording.
-![Toolbar while recording](docs/images/toolbar-recording.png)
-
+   ![Toolbar while recording](docs/images/toolbar-recording.png)
 6. Click **Stop**. The recording is saved as an MP4 in `Videos\ClipNote`, and the video editor opens.
 
 ### Video editor
