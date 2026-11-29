@@ -17,6 +17,7 @@
   .ruler { position: relative; height: 26px; background: #1a1c22; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; overflow: hidden; }
   .ruler .tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid #363b47; font-size: 10px; color: var(--muted); padding: 2px 0 0 3px; pointer-events: none; }
   .ruler .trimmed { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 6px, rgba(0,0,0,.35) 6px 12px); pointer-events: none; }
+  .ruler .cutmark { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(239,68,68,.55) 0 6px, rgba(127,29,29,.55) 6px 12px); pointer-events: none; border-left: 1px solid #ef4444; border-right: 1px solid #ef4444; }
   .trimh { position: absolute; top: -2px; width: 12px; height: 30px; margin-left: -6px; background: var(--warn); border-radius: 3px; cursor: ew-resize; z-index: 3; }
   .trimh::after { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: #3b2a00; }
   .lanes { position: relative; max-height: 150px; overflow-y: auto; margin-top: 6px; }
@@ -98,6 +99,9 @@
     <button id="trimIn" title="Trim: start here ( [ )" data-icon="scissors">Start here</button>
     <button id="trimOut" title="Trim: end here ( ] )" data-icon="scissors">End here</button>
     <button id="trimReset" title="Clear trim">Clear trim</button>
+    <div class="vsep"></div>
+    <button id="cutBtn" title="Cut out a section of the video and its sound. Adds a red bar at the playhead; drag it to cover the part you do not want" data-icon="scissors">Cut out</button>
+    <button id="muteBtn" title="Silence a section of the audio while the video keeps playing. Adds an amber bar at the playhead ( M )" data-icon="micOff">Mute part</button>
     <div class="grow" style="flex:1"></div>
     <div class="audioctl" id="audioCtl">
       <span class="lbl" title="Clean up and level the voice in this recording. Applies to playback and to the exported video.">Voice</span>

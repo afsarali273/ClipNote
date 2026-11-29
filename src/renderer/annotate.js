@@ -89,7 +89,7 @@
       case 'text': { const m = textMetrics(o), p = o.bg ? pad(o) : 0; return { x: o.x - p, y: o.y - p, w: m.w + 2 * p, h: m.h + 2 * p }; }
       case 'caption': { const m = textMetrics(o), p = pad(o); return { x: o.x - m.w / 2 - p * 1.5, y: o.y - p, w: m.w + 3 * p, h: m.h + 2 * p }; }
       case 'step': { const r = o.fontSize * 0.85; return { x: o.x - r, y: o.y - r, w: 2 * r, h: 2 * r }; }
-      case 'camseg': return { x: 0, y: 0, w: 0, h: 0 }; // camera layout segment: timeline only
+      case 'camseg': case 'cut': case 'mute': return { x: 0, y: 0, w: 0, h: 0 }; // timeline-only objects
       default: return normRect(o);
     }
   }
@@ -222,7 +222,7 @@
     for (const o of vis) if (FIXED_TYPES.has(o.type)) drawObject(ctx, o, env);
     if (s.editing) {
       const sel = s.objects.find(o => o.id === s.selectedId);
-      if (sel && sel.type !== 'camseg') drawSelection(ctx, sel, s.viewScale || 1, visibleAt(sel, s.t, s.isVideo));
+      if (sel && !['camseg', 'cut', 'mute'].includes(sel.type)) drawSelection(ctx, sel, s.viewScale || 1, visibleAt(sel, s.t, s.isVideo));
       if (s.crop) drawCrop(ctx, s.crop, W, H, s.viewScale || 1);
     }
   }
@@ -260,7 +260,7 @@
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
   function hit(o, x, y, tol) {
-    if (o.type === 'camseg') return false; // selected from the timeline, not the canvas
+    if (o.type === 'camseg' || o.type === 'cut' || o.type === 'mute') return false; // selected from the timeline, not the canvas
     if (o.type === 'arrow') return distToSeg(x, y, o.x1, o.y1, o.x2, o.y2) <= tol + o.stroke;
     if (o.type === 'pen') { const p = o.points; for (let i = 0; i < p.length - 1; i++) if (distToSeg(x, y, p[i][0], p[i][1], p[i + 1][0], p[i + 1][1]) <= tol + o.stroke) return true; return p.length === 1 && Math.hypot(x - p[0][0], y - p[0][1]) <= tol + o.stroke; }
     if (o.type === 'rect' || o.type === 'ellipse' || o.type === 'zoom') {
