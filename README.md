@@ -146,6 +146,8 @@ Undo and redo are `Ctrl+Z` and `Ctrl+Y`.
 
 ## Recording and the video editor
 
+![Recording setup](docs/images/record-picker.png)
+
 1. Click **● Record**.
 2. Choose **Entire screen** or **Application window**.
 3. Optional: turn on the microphone (with a live level meter and mute), system audio, and a 3-second countdown.
@@ -154,6 +156,8 @@ Undo and redo are `Ctrl+Z` and `Ctrl+Y`.
 6. Click **Stop**. The recording is saved as an MP4 in `Videos\ClipNote`, and the video editor opens.
 
 ### Video editor
+
+![Video editor](docs/images/video-editor.png)
 
 - Each annotation has a start and end time. Drag the bars on the timeline to move them, or drag their edges to change how long they show.
 - Add captions, text, arrows, boxes, blur, step markers, and images, the same as the image editor.
@@ -167,9 +171,13 @@ Undo and redo are `Ctrl+Z` and `Ctrl+Y`.
 
 For manual test execution, without stopping to edit each screenshot.
 
+![Start a QA session](docs/images/qa-setup.png)
+
 1. Click **QA** on the toolbar, then **Start new QA session**.
 2. Enter the report title, tester, environment, screenshots per page (1–3), and where to save the `.docx`.
 3. From now on, **Snip**, **Screen**, `Ctrl+Alt+S`, and `Ctrl+Alt+F` go straight into the Word file instead of the image editor.
+
+![QA capture details](docs/images/qa-capture.png)
 
 For each capture, a small details window appears. Fill in the test case, step, result (Pass / Fail / Blocked / Info), expected and actual results, and notes.
 

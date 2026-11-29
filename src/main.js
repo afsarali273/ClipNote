@@ -709,4 +709,4 @@ app.on('window-all-closed', (e) => { /* keep running in tray */ });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); const tmp = recording.tmpPath; closeRecFile(); if (tmp) { try { fs.unlinkSync(tmp); } catch { } } });
 
 // exported for the automated self-test only (test/selftest.js); not used at runtime
-module.exports = { openImageEditor, openVideoEditor, screenshotFull, startQa, handleQaCapture, openQaSetup, qaMenuItems, get qa() { return qa; }, get toolbarWin() { return toolbarWin; } };
+module.exports = { openPicker, openImageEditor, openVideoEditor, screenshotFull, startQa, handleQaCapture, openQaSetup, qaMenuItems, get qa() { return qa; }, get toolbarWin() { return toolbarWin; } };
