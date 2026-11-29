@@ -30,13 +30,19 @@ jobs:
       - name: Build installer and portable zip
         run: npm run dist
 
-      - name: Upload build artifacts
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: ClipNote-windows-x64
-          path: |
-            dist/ClipNote-Setup-*.exe
-            dist/ClipNote-*-x64.zip
+          name: ClipNote-Installer
+          path: dist/ClipNote-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipNote-Portable
+          path: dist/ClipNote-*-x64.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -50,7 +56,8 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: ClipNote-windows-x64
+          pattern: ClipNote-*
+          merge-multiple: true
           path: dist
 
       - name: Create GitHub release
