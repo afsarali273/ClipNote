@@ -484,8 +484,15 @@ function applyDrawMode() {
   if (!drawWin || drawWin.isDestroyed()) return;
   const pass = PASS_THROUGH.includes(drawState.tool);
   drawWin.setIgnoreMouseEvents(pass, { forward: true }); // forward: mouse moves still reach the page (laser, spotlight)
-  if (!pass) drawWin.focus(); // keys (shortcuts, typing text) go to the drawing layer
+  if (!pass) focusDrawLayer(); // keys (shortcuts, typing text) go to the drawing layer
   keepToolsOnTop();
+}
+// The layer is a non-activating panel on macOS (so it can float over full-screen apps), which never takes the keyboard
+// from the app in front by itself: make ClipNote the active app first, then make the layer the key window.
+function focusDrawLayer() {
+  if (!drawWin || drawWin.isDestroyed()) return;
+  if (IS_MAC) app.focus({ steal: true });
+  drawWin.focus(); drawWin.webContents.focus();
 }
 function keepToolsOnTop() { if (IS_MAC) return; for (const w of [toolbarWin, drawPanelWin]) if (w && !w.isDestroyed()) w.moveTop(); }
 function openDraw() {
@@ -684,6 +691,7 @@ function setupIpc() {
     if (['', 'white', 'black'].includes(patch.board)) drawState.board = patch.board;
     drawSend('draw:state', { ...drawState }); applyDrawMode();
   });
+  handle('draw:focus', () => { focusDrawLayer(); return true; });
   on('draw:command', (e, c) => { if (['undo', 'clear', 'zoomOut'].includes(c) && drawWin) drawWin.webContents.send('draw:command', c); });
   on('draw:panelSize', (e, { w, h }) => {
     if (!drawPanelWin || !drawWin) return;

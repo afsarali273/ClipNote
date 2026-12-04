@@ -111,13 +111,17 @@ function startText(x, y) {
   const fs = { s: 22, m: 32, l: 48 }[st.size];
   const d = document.createElement('div'); d.id = 'txt'; d.contentEditable = 'plaintext-only';
   Object.assign(d.style, { left: x + 'px', top: (y - fs * 0.6) + 'px', fontSize: fs + 'px', color: st.color });
-  document.body.appendChild(d); textBox = { d, x, y: y - fs * 0.6, fs }; setTimeout(() => d.focus(), 0);
+  document.body.appendChild(d); textBox = { d, x, y: y - fs * 0.6, fs };
+  // take the keyboard first (macOS: the layer does not get it by itself), then put the caret in the box
+  api.drawFocus().catch(() => { }).finally(() => setTimeout(() => { if (textBox && textBox.d === d) { d.focus(); placeCaret(d); } }, 30));
+  d.addEventListener('blur', () => setTimeout(() => { if (textBox && textBox.d === d && document.hasFocus()) d.focus(); }, 0));
   d.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') { d.remove(); textBox = null; }
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitText(); }
   });
 }
+function placeCaret(el) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
 function commitText() {
   if (!textBox) return; const { d, x, y, fs } = textBox, text = d.innerText.replace(/\n+$/, ''); d.remove(); textBox = null;
   if (text.trim()) layer().push({ type: 'text', text, x: x + 4, y: y + 2, fs, color: st.color, fade: st.fade, done: performance.now() });

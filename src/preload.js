@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('api', {
   drawToggle: (on) => ipcRenderer.send('draw:toggle', on),
   drawSet: (patch) => ipcRenderer.send('draw:set', patch),
   drawCommand: (c) => ipcRenderer.send('draw:command', c),
+  drawFocus: () => ipcRenderer.invoke('draw:focus'),
   drawSnapshot: () => ipcRenderer.invoke('draw:snapshot'),
   drawPanelSize: (w, h) => ipcRenderer.send('draw:panelSize', { w, h }),
   onDrawState: listen('draw:state'),

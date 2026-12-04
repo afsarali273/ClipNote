@@ -263,12 +263,17 @@ Your edits auto-save next to the recording (`*.clipnote.json`), so you can close
 
 #### Basic editing, step by step
 
-1. **Play / pause** with the ▶ button or `Space`. Step frames with `,` and `.`.
-2. **Split** at the playhead with **Split** or `S`. All recording tracks are split together.
-3. **Click a section** on a track to select it.
-4. **Delete section** (`Delete`) removes it. Playback and the export skip the gap and carry on. `Ctrl+Z` brings it back; you can also right-click the hatched part → **Restore**.
-5. **Trim** the start and end with **Start here** / **End here** (`[` / `]`).
-6. **Cut out** adds a red bar you can drag over any part to remove; **Mute part** (`M`) silences a part while the video keeps playing.
+The editor shows a short **How to edit** tip the first time; it is all you need for most videos.
+
+1. **Play / pause** with ▶ or `Space`. Click the timeline to move the red line (the playhead).
+2. Move to where an unwanted part **starts** and click **Split** (`S`). Move to where it **ends** and click **Split** again.
+3. **Click the part** between the two splits to select it.
+4. Click **Delete part** (`Delete`). Playback and the export skip it and carry on with the rest.
+5. Made a mistake? `Ctrl+Z` (`Cmd+Z`) undoes it, or right-click the hatched part → **Restore**.
+
+Shortcuts for the ends of the video: `[` deletes **everything before** the red line, `]` deletes **everything after** it (also on the right-click menu). To silence a part instead of removing it, select it and press `M` (or right-click → **Mute this section**).
+
+The toolbar under the video has just two groups: **Edit** (Split, Delete part, Zoom) and **Add** (Video, Music, Voice-over). Everything else is on the right-click menus.
 
 #### Right-click menus
 
@@ -286,7 +291,7 @@ Effects added from a section menu apply **only to that section and that track**.
 
 1. Split at the start and end of the part you want.
 2. Click that section on the **Video** track.
-3. Click **Zoom section** (or right-click → *Zoom into part of the screen…*).
+3. Click **Zoom** (or right-click → *Zoom into part of the screen…*).
 4. Drag over the area to magnify. It zooms in and out smoothly, for exactly that section.
 
 #### Captions, text and drawings
@@ -297,9 +302,9 @@ Pause where something should appear, pick a tool on the left and draw. Each anno
 
 | To… | Do this |
 |---|---|
-| **Add music** | **Add music** (or right-click the Audio track). Pick an MP3, M4A, WAV, AAC, OGG or FLAC file. It is placed at the playhead on the MUSIC track. |
+| **Add music** | **Music** (or right-click the Audio track). Pick an MP3, M4A, WAV, AAC, OGG or FLAC file. It is placed at the playhead on the MUSIC track. |
 | **Record a voice-over** | Move the playhead, click **Voice-over** and talk while the video plays; click **Stop voice-over** when done. The original sound is muted while you record. |
-| **Insert a video clip** | **Insert video** (or right-click → *Insert video clip here*). It goes on the OVERLAY track and covers the screen while it plays, with its sound mixed in. Right-click → **Picture in picture** to show it in a corner instead. |
+| **Insert a video clip** | **Video** (or right-click → *Insert video clip here*). It goes on the OVERLAY track and covers the screen while it plays, with its sound mixed in. Right-click → **Picture in picture** to show it in a corner instead. |
 | **Insert an image** | Right-click → *Insert image here*. Shows for 4 s; drag its edges to change that. |
 | **Drag and drop** | Drop video, audio or image files from Finder / Explorer onto the timeline, at the time you want them. |
 | **Move / trim a clip** | Drag the clip to move it; drag its edges to trim it. |
@@ -405,9 +410,9 @@ In the editors, macOS uses `Cmd` wherever Windows uses `Ctrl`.
 | `←` / `→` (`Shift` for 5 s) | Back / forward 1 s |
 | `Home` / `End` | Go to start / end |
 | `S` | Split at the playhead |
-| `Delete` | Delete the selected section or clip |
-| `M` | Mute part |
-| `[` / `]` | Trim start / end |
+| `Delete` | Delete the selected part or clip |
+| `M` | Mute / unmute the selected part |
+| `[` / `]` | Delete everything before / after the red line |
 | `Ctrl+E` | Export |
 | `Ctrl +` / `Ctrl −` / `Ctrl 0` | Zoom the view in / out / fit |
 | `Esc` | Close a right-click menu |
