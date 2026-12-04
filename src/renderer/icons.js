@@ -39,6 +39,11 @@ window.ICONS = {
   word: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 11l1.2 5 1.8-4.5 1.8 4.5 1.2-5"/>',
   paste: '<rect x="6" y="4" width="12" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/>',
   music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  laser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  spotlight: '<circle cx="12" cy="12" r="5"/><path d="M3 3h18v18H3z" stroke-dasharray="2 2"/>',
+  board: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21l4-4 4 4"/>',
+  fade: '<path d="M4 18c3-6 5-6 8 0s5 6 8 0" /><path d="M4 8h3M10 8h2M15 8h1" />',
+  line: '<line x1="5" y1="19" x2="19" y2="5"/>',
   chevronDown: '<polyline points="5,9 12,16 19,9"/>'
 };
 window.icon = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${window.ICONS[name] || ''}</svg>`;
