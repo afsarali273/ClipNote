@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:">
 <title>ClipNote – Video editor</title>
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="editor.css">
@@ -20,6 +20,41 @@
   .ruler .cutmark { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(239,68,68,.55) 0 6px, rgba(127,29,29,.55) 6px 12px); pointer-events: none; border-left: 1px solid #ef4444; border-right: 1px solid #ef4444; }
   .trimh { position: absolute; top: -2px; width: 12px; height: 30px; margin-left: -6px; background: var(--warn); border-radius: 3px; cursor: ew-resize; z-index: 3; }
   .trimh::after { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: #3b2a00; }
+  .tracks { margin-top: 6px; }
+  .track { position: relative; height: 34px; margin: 0 0 3px 1px; background: #15171c; border: 1px solid #262a33; border-radius: 4px; overflow: hidden; cursor: pointer; }
+  .track.audio { height: 46px; }
+  .track .tlabel { position: absolute; left: 6px; top: 3px; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #e2e8f0; text-shadow: 0 1px 2px #000; pointer-events: none; z-index: 3; }
+  .track .clip { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border-right: 1px solid rgba(255,255,255,.4); }
+  .track .clip.v { background: linear-gradient(#2f66c7, #1f4a96); }
+  .track .clip.c { background: linear-gradient(#1f9170, #156b50); }
+  .track .clip.a { background: #1c2b22; }
+  .track .clip.sel { outline: 2px solid #fff; outline-offset: -2px; z-index: 1; }
+  .track canvas.wave { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  .track .ov { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 3; }
+  .track .ov.trim { background: repeating-linear-gradient(45deg, rgba(0,0,0,.65) 0 6px, rgba(0,0,0,.45) 6px 12px); }
+  .track .ov.cut { background: repeating-linear-gradient(45deg, rgba(239,68,68,.6) 0 6px, rgba(127,29,29,.6) 6px 12px); border-left: 1px solid #ef4444; border-right: 1px solid #ef4444; }
+  .track .ov.mute { background: rgba(245,158,11,.45); border-left: 1px solid #f59e0b; border-right: 1px solid #f59e0b; font-size: 10px; color: #fff; padding: 3px 4px 0; overflow: hidden; white-space: nowrap; }
+  .track .ov.cs { background: rgba(0,0,0,.55); border-left: 2px solid #34d399; font-size: 10px; color: #bbf7d0; padding: 3px 4px 0; overflow: hidden; white-space: nowrap; }
+  .track.sub { height: 26px; }
+  .track .clip.m { background: linear-gradient(#7c4dbd, #5a3490); color: #fff; font-size: 11px; line-height: 24px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; border-radius: 3px; top: 1px; bottom: 1px; }
+  .track .clip.vo { background: linear-gradient(#c2410c, #9a3412); color: #fff; font-size: 11px; line-height: 24px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; border-radius: 3px; top: 1px; bottom: 1px; }
+  .track .clip.m.sel, .track .clip.vo.sel { outline: 2px solid #fff; outline-offset: -1px; z-index: 4; }
+  .track .ov.zm { background: rgba(34,211,238,.35); border-left: 1px solid #22d3ee; border-right: 1px solid #22d3ee; font-size: 10px; color: #cffafe; padding: 3px 4px 0; overflow: hidden; white-space: nowrap; }
+  #voBtn.rec { background: #dc2626; border-color: #ef4444; color: #fff; }
+  .track .clip.ov, .track .clip.im { color: #fff; font-size: 11px; line-height: 24px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; border-radius: 3px; top: 1px; bottom: 1px; }
+  .track .clip.ov { background: linear-gradient(#0e7490, #155e75); } .track .clip.im { background: linear-gradient(#be185d, #9d174d); }
+  .track .clip.ov.sel, .track .clip.im.sel { outline: 2px solid #fff; outline-offset: -1px; z-index: 4; }
+  .track .clip .eh { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; background: rgba(255,255,255,.18); }
+  .track .clip .eh.l { left: 0; } .track .clip .eh.r { right: 0; }
+  .tl.drop { outline: 2px dashed var(--accent); outline-offset: 3px; }
+  .ctxmenu { position: fixed; z-index: 100; min-width: 230px; background: #23262e; border: 1px solid #3a3f4b; border-radius: 8px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.55); font-size: 12.5px; }
+  .ctxmenu .item { display: flex; justify-content: space-between; gap: 18px; padding: 5px 10px; border-radius: 5px; cursor: default; white-space: nowrap; }
+  .ctxmenu .item:hover { background: var(--accent); color: #fff; }
+  .ctxmenu .item.dis { opacity: .4; pointer-events: none; }
+  .ctxmenu .item.danger:hover { background: #dc2626; }
+  .ctxmenu .k { color: var(--muted); } .ctxmenu .item:hover .k { color: #e5e7eb; }
+  .ctxmenu .hdr { padding: 4px 10px 6px; color: var(--muted); font-size: 11px; }
+  .ctxmenu .sep { height: 1px; background: #3a3f4b; margin: 4px 2px; }
   .lanes { position: relative; max-height: 150px; overflow-y: auto; margin-top: 6px; }
   .lane { position: relative; height: 24px; border-bottom: 1px solid #262a33; }
   .bar { position: absolute; top: 3px; height: 18px; border-radius: 4px; font-size: 11px; line-height: 18px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; color: #0b0d10; font-weight: 600; min-width: 6px; }
@@ -42,6 +77,9 @@
   .campanel .corners button { justify-content: center; padding: 4px; }
   .campanel .row label { display: flex; align-items: center; gap: 6px; }
   .campanel input[type=range] { flex: 1; }
+  .bgtpl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; }
+  .bgtpl button { height: 34px; padding: 0; border-radius: 6px; border: 2px solid transparent; font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; justify-content: center; background-size: cover; }
+  .bgtpl button.active { border-color: #fff; }
   .campanel .note { font-size: 12px; color: var(--muted); }
   #camBtn.on { background: var(--accent); border-color: var(--accent2); color: #fff; }
   .audioctl { display: flex; align-items: center; gap: 6px; }
@@ -80,6 +118,11 @@
     <div class="row" id="camSizeRow"><span class="muted">Size</span><input type="range" id="camSizeR" min="10" max="60" step="1"></div>
     <div id="camPosRow"><div class="muted" style="margin-bottom:4px">Move to corner</div>
       <div class="corners"><button data-v="tl" title="Top left">↖</button><button data-v="tr" title="Top right">↗</button><button data-v="bl" title="Bottom left">↙</button><button data-v="br" title="Bottom right">↘</button></div></div>
+    <div><div class="muted" style="margin-bottom:4px">Background</div>
+      <div class="seg" id="camBgSeg"><button data-v="none">None</button><button data-v="blur">Blur</button><button data-v="cutout" title="Remove the background: only you, floating over the screen recording">Only me</button></div>
+      <div class="bgtpl" id="camBgTpl"></div>
+      <div class="row" id="camBlurRow"><span class="muted">Blur</span><input type="range" id="camBlurR" min="5" max="60" step="1"></div>
+      <div class="note" id="camBgNote">Runs on this computer. Your recording is not changed: you can switch back any time.</div></div>
     <div class="row"><label><input type="checkbox" id="camMirrorC"> Mirror</label><label><input type="checkbox" id="camBorderC"> Border</label></div>
     <div><div class="muted" style="margin-bottom:4px">For part of the video, from the playhead</div>
       <div class="seg" id="camSegBtns" style="flex-wrap:wrap"><button data-v="hidden" title="Hide the camera for this part">Hide</button><button data-v="face" title="Show only the camera (full screen) for this part, e.g. an intro">Face only</button><button data-v="bubble">Bubble</button><button data-v="side">Side by side</button></div>
@@ -100,8 +143,17 @@
     <button id="trimOut" title="Trim: end here ( ] )" data-icon="scissors">End here</button>
     <button id="trimReset" title="Clear trim">Clear trim</button>
     <div class="vsep"></div>
+    <button id="splitBtn" title="Split the video, camera and audio at the playhead ( S ). Then click a section on the timeline and delete it." data-icon="scissors">Split</button>
+    <button id="delSecBtn" title="Delete the selected section. Playback skips it and carries on with the rest ( Delete )" data-icon="trash">Delete section</button>
+    <div class="vsep"></div>
     <button id="cutBtn" title="Cut out a section of the video and its sound. Adds a red bar at the playhead; drag it to cover the part you do not want" data-icon="scissors">Cut out</button>
     <button id="muteBtn" title="Silence a section of the audio while the video keeps playing. Adds an amber bar at the playhead ( M )" data-icon="micOff">Mute part</button>
+    <div class="vsep"></div>
+    <button id="zoomSecBtn" title="Zoom into part of the screen for the selected section of the VIDEO track only. The camera and audio are not affected. Click a section on the timeline first." data-icon="zoomIn">Zoom section</button>
+    <button id="insertBtn" title="Insert a video clip at the playhead on the Overlay track (it covers the screen while it plays). You can also drag video, audio or image files from Finder / Explorer onto the timeline." data-icon="export">Insert video</button>
+    <button id="musicBtn" title="Add a music or sound file to the audio, starting at the playhead. Drag its bar on the timeline to move it." data-icon="music">Add music</button>
+    <button id="voBtn" title="Record a voice-over from the playhead while the video plays. Click again to stop. The original sound is muted while you record." data-icon="mic">Voice-over</button>
+    <span class="audioctl hidden" id="clipCtl"><span class="lbl" id="clipLbl">Clip volume</span><input type="range" id="clipVol" min="0" max="200" step="5" value="100"><span class="val" id="clipVolVal">100%</span></span>
     <div class="grow" style="flex:1"></div>
     <div class="audioctl" id="audioCtl">
       <span class="lbl" title="Clean up and level the voice in this recording. Applies to playback and to the exported video.">Voice</span>
@@ -115,6 +167,7 @@
   </div>
   <div class="tl" id="tl">
     <div class="ruler" id="ruler"></div>
+    <div class="tracks" id="tracks"></div>
     <div class="lanes" id="lanes"></div>
     <div class="playhead" id="playhead"></div>
   </div>
@@ -125,6 +178,7 @@
 <script src="annotate.js"></script>
 <script src="ui-shared.js"></script>
 <script src="voice.js"></script>
+<script src="camfx.js"></script>
 <script src="facecam.js"></script>
 <script src="video-editor.js"></script>
 </body>

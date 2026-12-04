@@ -1,6 +1,6 @@
 'use strict';
 // Narrow, explicit bridge between the UI pages and the main process.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const listen = (ch) => (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on(ch, h); return () => ipcRenderer.removeListener(ch, h); };
 
@@ -56,6 +56,12 @@ contextBridge.exposeInMainWorld('api', {
   writeVideo: (o) => ipcRenderer.invoke('video:write', o),
   loadProject: (p) => ipcRenderer.invoke('project:load', p),
   saveProject: (o) => ipcRenderer.invoke('project:save', o),
+  audioSaveVoiceOver: (o) => ipcRenderer.invoke('audio:saveVoiceOver', o),
+  audioRegister: (o) => ipcRenderer.invoke('audio:register', o),
+  mediaPick: (o) => ipcRenderer.invoke('media:pick', o),
+  mediaImport: (o) => ipcRenderer.invoke('media:import', o),
+  pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } },
+  micCheck: () => ipcRenderer.invoke('mic:check'),
   showInFolder: (f) => ipcRenderer.send('shell:show', f),
   openPath: (f) => ipcRenderer.send('shell:openPath', f)
 });

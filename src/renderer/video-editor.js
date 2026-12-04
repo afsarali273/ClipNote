@@ -9,6 +9,8 @@ const voice = { preset: 'off', volume: 0, noAudio: false }; // saved in the proj
 const FRAME = 1 / 30;
 // face cam: separate camera track kept in sync with the screen video and composited when drawing (see facecam.js)
 const cam = { el: null, offset: 0, cfg: null };
+let splits = [], selSeg = null, wave = null;
+let aclips = [], selClip = null, selTrack = null, zoomRange = null, pendingRange = null, voRec = null; // extra audio on the timeline: music / voice-over clips // timeline: split points, selected section [a,b], audio peaks
 const BAR_COLORS = { cut: '#ef4444', mute: '#f59e0b', camseg: '#34d399', rect: '#f87171', ellipse: '#fb923c', arrow: '#fbbf24', pen: '#a3e635', highlight: '#fde047', blur: '#94a3b8', text: '#60a5fa', caption: '#e5e7eb', step: '#f472b6', image: '#c084fc', zoom: '#22d3ee' };
 
 // ------------------------------------------------------------------ rendering
@@ -19,10 +21,12 @@ function render() {
     source: src || (video.readyState >= 2 ? video : null), W, H, objects: ann ? ann.objects : [], t: now(), isVideo: true,
     zoom: playing, editing: !playing, selectedId: ann && ann.selId, viewScale: view
   }), !playing, camSegs(), now());
+  drawOverlays(ctx, W, H);
 }
 // a finished frame (export, frame screenshot): screen + annotations + camera at w x h
 function composeFinal(c, w, h) {
   FaceCam.compose(c, w, h, cam.el, cam.cfg, (cc, src) => Annot.renderScene(cc, { source: src || video, W: w, H: h, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false }), false, camSegs(), now());
+  drawOverlays(c, w, h);
 }
 // ---- cut-out and muted sections (timeline bars of type 'cut' / 'mute')
 const cutsMerged = () => {
@@ -55,6 +59,8 @@ function loop() {
   const playing = !video.paused && !video.ended;
   if (playing && !exporting && now() >= trimEnd - 0.005) { video.pause(); video.currentTime = trimEnd; }
   if (playing) { applySections(); camSync(false); } else if (audio && audio.secGain === 0) applySections();
+  clipsSync(false);
+  if (voRec && !playing && voRec.live) stopVoiceOver();
   if (playing || dirty) { dirty = false; render(); updateTime(); }
   requestAnimationFrame(loop);
 }
@@ -77,10 +83,13 @@ function ensureAudio() {
   const src = ac.createMediaElementSource(video);
   const fxIn = ac.createGain(), fxOut = ac.createGain();
   const preview = ac.createGain(); const dest = ac.createMediaStreamDestination();
-  src.connect(fxIn); fxIn.connect(fxOut); fxOut.connect(preview); preview.connect(ac.destination); fxOut.connect(dest);
+  // original sound goes through origMute (the 'No audio' switch); music and voice-over clips join at clipBus
+  const origMute = ac.createGain(), clipBus = ac.createGain(); origMute.gain.value = voice.noAudio ? 0 : 1;
+  src.connect(fxIn); fxIn.connect(fxOut); fxOut.connect(origMute); origMute.connect(preview); origMute.connect(dest);
+  clipBus.connect(preview); clipBus.connect(dest); preview.connect(ac.destination);
   // fxIn -> fxOut is the direct path until the voice chain is built
   preview.gain.value = $('mute').checked ? 0 : 1;
-  audio = { ac, src, fxIn, fxOut, preview, dest, chain: null, ready: Promise.resolve(), secGain: 1 };
+  audio = { ac, src, fxIn, fxOut, preview, dest, origMute, clipBus, chain: null, ready: Promise.resolve(), secGain: 1 };
   applyVoice();
   return audio;
 }
@@ -101,8 +110,9 @@ function voiceUi() {
   $('vPreset').value = voice.preset; $('vVol').value = String(voice.volume); $('vNoAudio').checked = voice.noAudio;
   $('vVolVal').textContent = (voice.volume > 0 ? '+' : '') + voice.volume + ' dB';
   $('audioCtl').classList.toggle('off', voice.noAudio);
+  if (audio) { audio.origG = null; clipsSync(false); }
 }
-function setVoice(patch) { Object.assign(voice, patch); voiceUi(); applyVoice(); saveSoon(); }
+function setVoice(patch) { Object.assign(voice, patch); voiceUi(); applyVoice(); buildTracks(); saveSoon(); }
 
 // Normalize: render the (trimmed) audio through the current chain offline, measure the speech level
 // (blocks quieter than -50 dBFS are ignored, so pauses don't count) and set the volume to hit TARGET_DB.
@@ -144,7 +154,8 @@ function updateTime() {
   $('time').innerHTML = `<b>${UI.fmt(now())}</b> / ${UI.fmt(duration)}` + (Math.abs(fin - duration) > 0.05 ? ` <span title="Length of the exported video after trimming and cutting" style="color:var(--warn)">→ ${UI.fmt(fin)}</span>` : '');
   const r = $('ruler'); if (!duration) return;
   $('playhead').style.left = (r.offsetLeft + now() / duration * r.clientWidth) + 'px';
-  $('play').innerHTML = icon(video.paused ? 'play' : 'pause');
+  const ps = video.paused ? 'play' : 'pause'; // only replace the icon when it changes: rebuilding it every frame
+  if ($('play').dataset.state !== ps) { $('play').dataset.state = ps; $('play').innerHTML = icon(ps); } // swallowed the mouse click
 }
 function togglePlay() {
   // video.play() must be called synchronously, in direct response to the click/keypress, or
@@ -188,6 +199,7 @@ function buildRuler() {
   dragEl(hi, (t) => { trimStart = Math.min(t, trimEnd - 0.2); seek(trimStart); buildRuler(); }, () => saveSoon());
   dragEl(ho, (t) => { trimEnd = Math.max(t, trimStart + 0.2); seek(trimEnd); buildRuler(); }, () => saveSoon());
   r.append(hi, ho);
+  buildTracks();
 }
 function dragEl(el, onMove, onEnd) {
   el.addEventListener('pointerdown', (e) => {
@@ -196,6 +208,400 @@ function dragEl(el, onMove, onEnd) {
     const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); onEnd && onEnd(); };
     el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
   });
+}
+
+// ---- tracks: OVERLAY (inserted video / images), VIDEO (screen), CAMERA, AUDIO, MUSIC, VOICE-OVER.
+// Split points are shared by the recording's own tracks; a section is selected on ONE track at a time
+// (selTrack) and the right-click menu offers what makes sense for that track.
+function segments() { const pts = [0, ...splits.filter(t => t > 0.02 && t < duration - 0.02), duration].sort((a, b) => a - b); const out = []; for (let i = 0; i + 1 < pts.length; i++) out.push([pts[i], pts[i + 1]]); return out; }
+function segAt(t) { return segments().find(([a, b]) => t >= a && t < b) || null; }
+const pct = (t) => (t / duration * 100) + '%';
+const sameSeg = (s, a, b) => !!s && Math.abs(s[0] - a) < 1e-6 && Math.abs(s[1] - b) < 1e-6;
+const isVisual = (c) => c.kind === 'video' || c.kind === 'image';
+const TRACK_NAMES = { video: 'Video', camera: 'Camera', audio: 'Audio' };
+function trackRow(kind, label) { const d = document.createElement('div'); d.className = 'track ' + kind; const l = document.createElement('div'); l.className = 'tlabel'; l.textContent = label; d.appendChild(l); return d; }
+function ovBox(cls, a, b, text) { const d = document.createElement('div'); d.className = 'ov ' + cls; d.style.left = pct(Math.max(0, a)); d.style.width = ((Math.min(duration, b) - Math.max(0, a)) / duration * 100) + '%'; if (text) d.textContent = text; return d; }
+function selectSection(track, t) { selTrack = track; selSeg = segAt(t); selClip = null; clipUi(); ann.select(null); }
+function buildTracks() {
+  const T = $('tracks'); T.innerHTML = '';
+  if (!duration || !ann) return;
+  const width = $('ruler').clientWidth; const segs = segments();
+  const rows = [];
+  if (aclips.some(isVisual)) rows.push(clipRow('overlay', 'OVERLAY · inserted video & images'));
+  const segRow = (track, label, cls, range) => {
+    const r = trackRow(track === 'audio' ? 'audio' : 'video', label); r.dataset.track = track;
+    segs.forEach(([a, b]) => {
+      const A = range ? Math.max(a, range[0]) : a, B = range ? Math.min(b, range[1]) : b; if (B <= A) return;
+      const e = document.createElement('div'); e.className = 'clip ' + cls + (selTrack === track && sameSeg(selSeg, a, b) ? ' sel' : '');
+      e.style.left = pct(A); e.style.width = ((B - A) / duration * 100) + '%'; r.appendChild(e);
+    });
+    return r;
+  };
+  const v = segRow('video', 'VIDEO · screen', 'v');
+  ann.objects.filter(o => o.type === 'zoom').forEach(o => v.appendChild(ovBox('zm', o.t0, o.t1, 'Zoom')));
+  rows.push(v);
+  if (cam.el) {
+    const cd = isFinite(cam.el.duration) ? cam.el.duration : Infinity;
+    const c = segRow('camera', 'CAMERA · face', 'c', [Math.max(0, cam.offset), Math.min(duration, cam.offset + cd)]);
+    camSegs().forEach(o => c.appendChild(ovBox('cs', o.t0, o.t1, 'Camera: ' + (UI.CAM_MODES[o.mode] || o.mode))));
+    rows.push(c);
+  }
+  const au = segRow('audio', 'AUDIO · voice', 'a');
+  const cvw = document.createElement('canvas'); cvw.className = 'wave'; cvw.width = Math.max(200, Math.round(width)); cvw.height = 46; au.appendChild(cvw);
+  drawWave(cvw);
+  ann.objects.filter(o => o.type === 'mute').forEach(o => au.appendChild(ovBox('mute', o.t0, o.t1, 'Muted')));
+  rows.push(au);
+  for (const [kind, label] of [['music', 'MUSIC'], ['voice', 'VOICE-OVER']]) { if (aclips.some(c => c.kind === kind)) rows.push(clipRow(kind, label)); }
+  rows.forEach(r => {
+    r.style.width = width + 'px';
+    if (r.dataset.clips) { T.appendChild(r); return; }
+    if (trimStart > 0) r.appendChild(ovBox('trim', 0, trimStart));
+    if (trimEnd < duration) r.appendChild(ovBox('trim', trimEnd, duration));
+    for (const [a, b] of cutsMerged()) r.appendChild(ovBox('cut', a, b));
+    const track = r.dataset.track;
+    r.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); r.setPointerCapture(e.pointerId); if (!video.paused) video.pause();
+      const t = pxToTime(e.clientX); selectSection(track, t); seek(t); buildTracks();
+      const mv = (ev) => seek(pxToTime(ev.clientX));
+      const up = () => { r.removeEventListener('pointermove', mv); r.removeEventListener('pointerup', up); };
+      r.addEventListener('pointermove', mv); r.addEventListener('pointerup', up);
+    });
+    r.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!video.paused) video.pause(); const t = pxToTime(e.clientX); selectSection(track, t); seek(t); buildTracks(); sectionMenu(track, t, e.clientX, e.clientY); });
+    T.appendChild(r);
+  });
+}
+function drawWave(c) {
+  const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  if (!wave) { g.fillStyle = '#64748b'; g.font = '11px sans-serif'; g.fillText(wave === false ? 'No audio in this recording' : 'Reading audio…', 90, c.height / 2 + 4); return; }
+  const mid = c.height / 2; g.fillStyle = voice.noAudio ? '#475569' : '#4ade80';
+  for (let x = 0; x < c.width; x++) { const k = Math.min(wave.length - 1, Math.floor(x / c.width * wave.length)); const h = Math.max(1, wave[k] * (mid - 3)); g.fillRect(x, mid - h, 1, h * 2); }
+}
+async function loadWave() {
+  try {
+    const res = await fetch(init.mediaUrl); const len = Number(res.headers.get('content-length')) || 0;
+    if (len > 400e6) { wave = false; buildTracks(); return; } // too big to decode just for a picture
+    const decoded = await new AudioContext().decodeAudioData(await res.arrayBuffer());
+    const n = 2400, ch = decoded.getChannelData(0), per = Math.max(1, Math.floor(ch.length / n)), peaks = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let m = 0; const o = i * per; for (let k = 0; k < per; k += 8) { const v = Math.abs(ch[o + k] || 0); if (v > m) m = v; } peaks[i] = Math.min(1, Math.sqrt(m)); }
+    wave = peaks;
+  } catch { wave = false; }
+  buildTracks();
+}
+
+// ---- right-click menus (plain HTML, so they look and behave the same on macOS and Windows)
+function closeMenu() { const m = document.getElementById('ctxmenu'); if (m) m.remove(); }
+function showMenu(x, y, items) {
+  closeMenu();
+  const m = document.createElement('div'); m.id = 'ctxmenu'; m.className = 'ctxmenu';
+  for (const it of items) {
+    if (it === '-') { const s = document.createElement('div'); s.className = 'sep'; m.appendChild(s); continue; }
+    if (it.header) { const h = document.createElement('div'); h.className = 'hdr'; h.textContent = it.header; m.appendChild(h); continue; }
+    const b = document.createElement('div'); b.className = 'item' + (it.disabled ? ' dis' : '') + (it.danger ? ' danger' : '');
+    b.innerHTML = `<span>${it.checked ? '✓ ' : ''}${it.label}</span>${it.key ? `<span class="k">${it.key}</span>` : ''}`;
+    if (!it.disabled) b.addEventListener('click', (e) => { e.stopPropagation(); closeMenu(); it.run(); });
+    m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px';
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('#ctxmenu')) closeMenu(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); }, true);
+window.addEventListener('blur', closeMenu);
+
+function sectionMenu(track, t, x, y) {
+  const s = selSeg; if (!s) return;
+  const [a, b] = s, range = `${UI.fmt(a)} – ${UI.fmt(b)}`;
+  const cut = cutsMerged().find(([p, q]) => t >= p && t < q);
+  const items = [{ header: `${TRACK_NAMES[track]} · section ${range}` }];
+  if (cut) items.push({ label: 'Restore this cut-out part', run: () => restoreCut(t) }, '-');
+  items.push({ label: 'Split here', key: 'S', run: splitHere });
+  if (track === 'video') {
+    items.push('-',
+      { label: 'Zoom into part of the screen…', run: () => zoomSection() },
+      { label: 'Add caption for this section', run: () => captionSection() },
+      { label: 'Blur part of the screen…', run: () => toolSection('blur') },
+      { label: 'Highlight part of the screen…', run: () => toolSection('highlight') },
+      '-',
+      { label: 'Insert video clip here (overlay)…', run: () => insertVisual('video', t) },
+      { label: 'Insert image here (overlay)…', run: () => insertVisual('image', t) });
+  } else if (track === 'camera') {
+    items.push('-',
+      { label: 'Hide camera in this section', run: () => camSection('hidden') },
+      { label: 'Face only (full screen) in this section', run: () => camSection('face') },
+      { label: 'Bubble in this section', run: () => camSection('bubble') },
+      { label: 'Side by side in this section', run: () => camSection('side') },
+      { label: 'Reset camera in this section', run: () => camSection(null) },
+      '-',
+      '-',
+      { label: 'Background: none', checked: (cam.cfg.bg || 'none') === 'none', run: () => setCamBg('none') },
+      { label: 'Background: blur', checked: cam.cfg.bg === 'blur', run: () => setCamBg('blur') },
+      { label: 'Only me (remove background)', checked: cam.cfg.bg === 'cutout', run: () => setCamBg('cutout') },
+      { label: 'Background template / picture…', run: () => { $('camPanel').classList.remove('hidden'); camPanelUi(); } },
+      '-',
+      { label: 'Camera settings…', run: () => { $('camPanel').classList.remove('hidden'); camPanelUi(); } });
+  } else {
+    const muted = ann.objects.some(o => o.type === 'mute' && o.t0 < b && o.t1 > a);
+    items.push('-',
+      muted ? { label: 'Unmute this section', run: () => muteSection(false) } : { label: 'Mute this section', key: 'M', run: () => muteSection(true) },
+      '-',
+      { label: 'Add music here…', run: () => { seek(t); addMusic(); } },
+      { label: 'Record voice-over from here', run: () => { seek(t); toggleVoiceOver(); } });
+  }
+  items.push('-', { label: 'Delete section (all tracks, closes the gap in playback)', key: 'Del', danger: true, run: deleteSection });
+  showMenu(x, y, items);
+}
+function clipMenu(c, x, y) {
+  const vis = isVisual(c), kindName = { music: 'Music', voice: 'Voice-over', video: 'Video clip', image: 'Image' }[c.kind];
+  const items = [{ header: `${kindName} · ${UI.fmt(c.t0)} – ${UI.fmt(c.t0 + c.dur)}` },
+    { label: 'Move start to playhead', run: () => { c.t0 = Math.max(0, Math.min(now(), duration - 0.3)); clipChanged(); } },
+    { label: 'Split clip at playhead', disabled: !(now() > c.t0 + 0.1 && now() < c.t0 + c.dur - 0.1), run: () => splitClip(c) },
+    { label: 'Duplicate after this clip', run: () => { const d = addClip({ ...c, t0: Math.min(duration - 0.3, c.t0 + c.dur) }); d.inP = c.inP; d.fit = c.fit; d.muteOrig = c.muteOrig; clipChanged(); } }];
+  if (vis) items.push('-',
+    { label: 'Full screen', checked: c.fit !== 'pip', run: () => { c.fit = 'full'; clipChanged(); } },
+    { label: 'Picture in picture (corner)', checked: c.fit === 'pip', run: () => { c.fit = 'pip'; clipChanged(); } });
+  if (c.kind !== 'image') items.push('-', { label: 'Silence the recording while this plays', checked: !!c.muteOrig, run: () => { c.muteOrig = !c.muteOrig; clipChanged(); } },
+    ...[0, 50, 100, 150].map(p => ({ label: `Clip volume ${p}%`, checked: Math.round(c.vol * 100) === p, run: () => { c.vol = p / 100; if (c.gain) c.gain.gain.value = c.vol; clipUi(); clipChanged(); } })));
+  items.push('-', { label: 'Delete clip', key: 'Del', danger: true, run: removeClip });
+  showMenu(x, y, items);
+}
+function laneMenu(kind, t, x, y) {
+  const items = [{ header: { overlay: 'Overlay', music: 'Music', voice: 'Voice-over' }[kind] + ' track · ' + UI.fmt(t) }];
+  if (kind === 'overlay') items.push({ label: 'Insert video clip here…', run: () => insertVisual('video', t) }, { label: 'Insert image here…', run: () => insertVisual('image', t) });
+  else if (kind === 'music') items.push({ label: 'Add music here…', run: () => { seek(t); addMusic(); } });
+  else items.push({ label: 'Record voice-over from here', run: () => { seek(t); toggleVoiceOver(); } });
+  showMenu(x, y, items);
+}
+
+// ---- section actions (apply to the selected section of one track only)
+function restoreCut(t) { const before = ann.objects.length; ann.objects.filter(o => o.type === 'cut' && t >= o.t0 && t < o.t1).forEach(o => { ann.select(o); ann.deleteSelected(); }); if (ann.objects.length !== before) { buildRuler(); UI.toast('Cut-out part restored'); } }
+function zoomSection() {
+  if (exporting) return;
+  if (!selSeg) { UI.toast('Click a section on the VIDEO track first (use Split to make one), then Zoom section', 4500); return; }
+  video.pause(); zoomRange = [selSeg[0], selSeg[1]]; seek(Math.min(duration, selSeg[0] + 0.05)); pickTool('zoom'); rail && rail.setActive('zoom');
+  UI.toast('Drag over the area of the screen to zoom into. It applies to this section of the video only', 5000);
+}
+function toolSection(tool) {
+  if (!selSeg) return; const [a, b] = selSeg; video.pause(); seek(Math.min(duration, a + 0.05)); pickTool(tool); rail && rail.setActive(tool);
+  pendingRange = [a, b]; UI.toast('Drag over the area on the video. It shows for this section only', 4500);
+}
+function captionSection() { if (!selSeg) return; const [a, b] = selSeg; seek(a + 0.02); const o = ann.addCaption(); if (o) { o.t0 = a; o.t1 = b; ann.changed(); props.refresh({ focusText: true }); } }
+function camSection(mode) {
+  if (!selSeg || !cam.cfg) return; const [a, b] = selSeg;
+  ann.pushHistory();
+  ann.objects = ann.objects.filter(o => !(o.type === 'camseg' && o.t0 >= a - 1e-6 && o.t1 <= b + 1e-6)); // replace bars inside the section
+  ann.objects.forEach(o => { if (o.type === 'camseg' && o.t0 < b && o.t1 > a) { if (o.t0 < a) o.t1 = a; else o.t0 = b; } });
+  if (mode) ann.objects.push({ id: 'cs' + Date.now().toString(36), type: 'camseg', mode, t0: a, t1: b });
+  ann.select(null); ann.changed(); mark();
+  UI.toast(mode ? `Camera: ${UI.CAM_MODES[mode]} for ${UI.fmt(a)} – ${UI.fmt(b)}` : 'Camera back to the default for this section', 3000);
+}
+function muteSection(on) {
+  if (!selSeg) return; const [a, b] = selSeg;
+  if (on) { ann.add({ id: 'mu' + Date.now().toString(36), type: 'mute', t0: a, t1: b }, false); ann.changed(); }
+  else { ann.pushHistory(); ann.objects = ann.objects.filter(o => !(o.type === 'mute' && o.t0 < b && o.t1 > a)); ann.changed(); }
+  buildRuler();
+}
+
+// ---- clips: music, voice-over, inserted video and images. Each has a start on the timeline (t0), a length (dur)
+// and an in-point inside its file (inP); drag the bar to move it, drag its edges to trim it.
+function clipRow(kind, label) {
+  const r = trackRow('sub', label); r.dataset.clips = kind;
+  const mine = aclips.filter(x => kind === 'overlay' ? isVisual(x) : x.kind === kind);
+  for (const c of mine) {
+    const b = document.createElement('div'); b.className = 'clip ' + ({ music: 'm', voice: 'vo', video: 'ov', image: 'im' }[c.kind]) + (selClip === c.id ? ' sel' : '');
+    const place = () => { b.style.left = pct(Math.min(c.t0, duration)); b.style.width = (Math.max(0.4, Math.min(c.dur, duration - c.t0)) / duration * 100) + '%'; };
+    place();
+    b.textContent = ({ music: '♪ ', voice: '🎙 ', video: '▶ ', image: '🖼 ' }[c.kind]) + c.name + (c.fit === 'pip' ? ' · PiP' : '');
+    b.title = `${c.name}\n${UI.fmt(c.t0)} → ${UI.fmt(c.t0 + c.dur)}\nDrag to move · drag the edges to trim · right-click for more`;
+    const eh = document.createElement('div'); eh.className = 'eh l'; const er = document.createElement('div'); er.className = 'eh r'; b.append(eh, er);
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); if (!video.paused && !voRec) video.pause();
+      selClip = c.id; selSeg = null; selTrack = null; ann.select(null); clipUi(); document.querySelectorAll('.track .clip.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
+      const mode = e.target === eh ? 'l' : e.target === er ? 'r' : 'm', x0 = pxToTime(e.clientX), g = { t0: c.t0, dur: c.dur, inP: c.inP };
+      const max = c.srcDur > 0 ? c.srcDur : Infinity; let moved = false;
+      const mv = (ev) => {
+        const d = pxToTime(ev.clientX) - x0; moved = true;
+        if (mode === 'm') c.t0 = Math.max(0, Math.min(Math.max(0, duration - 0.3), g.t0 + d));
+        else if (mode === 'l') { const dd = Math.max(-Math.min(g.inP, g.t0), Math.min(g.dur - 0.3, d)); c.t0 = g.t0 + dd; c.inP = g.inP + dd; c.dur = g.dur - dd; }
+        else c.dur = Math.max(0.3, Math.min(max - g.inP, duration - g.t0, g.dur + d));
+        place(); if (mode !== 'm') seek(mode === 'l' ? c.t0 : c.t0 + c.dur - 0.01);
+      };
+      const up = () => { b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); if (moved) clipChanged(); else seek(Math.max(0, Math.min(duration, c.t0))); };
+      b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up);
+    });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (!video.paused) video.pause(); selClip = c.id; selSeg = null; selTrack = null; clipUi(); buildTracks(); clipMenu(c, e.clientX, e.clientY); });
+    r.appendChild(b);
+  }
+  r.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); if (!video.paused) video.pause(); selClip = null; selSeg = null; selTrack = null; clipUi(); seek(pxToTime(e.clientX)); buildTracks(); });
+  r.addEventListener('contextmenu', (e) => { e.preventDefault(); const t = pxToTime(e.clientX); seek(t); laneMenu(kind, t, e.clientX, e.clientY); });
+  return r;
+}
+function clipChanged() { buildTracks(); clipsSync(true); mark(); saveSoon(); }
+function clipUi() {
+  const c = aclips.find(x => x.id === selClip);
+  $('clipCtl').classList.toggle('hidden', !c || c.kind === 'image');
+  if (c) { $('clipLbl').textContent = ({ music: 'Music', voice: 'Voice-over', video: 'Clip', image: 'Image' }[c.kind]) + ' volume'; $('clipVol').value = String(Math.round(c.vol * 100)); $('clipVolVal').textContent = Math.round(c.vol * 100) + '%'; }
+}
+function clipNode(c) {
+  if (c.el) return c;
+  if (c.kind === 'image') { const im = new Image(); im.src = c.url; c.el = im; return c; }
+  const a = ensureAudio(), el = document.createElement(c.kind === 'video' ? 'video' : 'audio');
+  el.preload = 'auto'; el.playsInline = true; el.src = c.url;
+  const g = a.ac.createGain(); g.gain.value = c.vol; a.ac.createMediaElementSource(el).connect(g); g.connect(a.clipBus);
+  c.el = el; c.gain = g;
+  if (c.kind === 'video') { el.addEventListener('seeked', mark); el.addEventListener('loadeddata', mark); }
+  return c;
+}
+const clipActive = (c, t) => t >= c.t0 && t < c.t0 + c.dur;
+// keep every clip at (video time - clip start + in-point); media only runs while the video plays
+function clipsSync(force) {
+  if (!aclips.length) { setOrigGain(0); return; }
+  const playing = !video.paused && !video.ended && !voRec, t = now();
+  const inCut = cutsMerged().some(([a, b]) => t >= a - 0.001 && t < b - 0.001);
+  let duck = false;
+  for (const c of aclips) {
+    const on = !inCut && clipActive(c, t);
+    if (on && c.muteOrig && c.kind !== 'image') duck = true;
+    if (c.kind === 'image') { if (on) clipNode(c); continue; }
+    const pos = t - c.t0 + (c.inP || 0);
+    if (on && (playing || c.kind === 'video')) {
+      clipNode(c);
+      if (playing) {
+        if (c.el.paused) { try { c.el.currentTime = pos; } catch { } c.el.play().catch(() => { }); }
+        else if (force || Math.abs(c.el.currentTime - pos) > 0.3) { try { c.el.currentTime = pos; } catch { } }
+      } else { if (!c.el.paused) c.el.pause(); if (force || Math.abs(c.el.currentTime - pos) > 0.05) { try { c.el.currentTime = pos; } catch { } } }
+    } else if (c.el && !c.el.paused) c.el.pause();
+  }
+  setOrigGain(duck ? 1 : 0);
+}
+function setOrigGain(duck) { if (!audio) return; const g = voice.noAudio || duck ? 0 : 1; if (audio.origG !== g) { audio.origG = g; audio.origMute.gain.setTargetAtTime(g, audio.ac.currentTime, 0.01); } }
+// draw inserted video / images over the finished frame (they cover the screen and the camera, like track V2)
+function drawOverlays(c, w, h) {
+  const t = now(); if (!aclips.length || cutsMerged().some(([a, b]) => t >= a && t < b)) return;
+  for (const k of aclips) {
+    if (!isVisual(k) || !clipActive(k, t)) continue;
+    clipNode(k); const el = k.el;
+    const sw = k.kind === 'video' ? el.videoWidth : el.naturalWidth, sh = k.kind === 'video' ? el.videoHeight : el.naturalHeight;
+    if (!sw || !sh || (k.kind === 'video' && el.readyState < 2)) continue;
+    let bw = w, bh = h, bx = 0, by = 0;
+    if (k.fit === 'pip') { bw = Math.round(w * 0.34); bh = Math.round(bw * sh / sw); bx = w - bw - Math.round(w * 0.025); by = Math.round(h * 0.04); }
+    else { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); }
+    const s = Math.min(bw / sw, bh / sh), dw = sw * s, dh = sh * s;
+    c.save();
+    if (k.fit === 'pip') { c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 18; }
+    c.drawImage(el, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
+    c.restore();
+  }
+}
+function probeDur(url, tag = 'audio') {
+  return new Promise((res) => { const a = document.createElement(tag); a.preload = 'metadata'; a.src = url; a.addEventListener('loadedmetadata', () => res(isFinite(a.duration) ? a.duration : 0), { once: true }); a.addEventListener('error', () => res(0), { once: true }); setTimeout(() => res(0), 6000); });
+}
+function addClip(o) {
+  const c = { id: 'ac' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kind: o.kind, file: o.file, url: o.url, name: o.name, t0: o.t0, dur: o.dur, inP: o.inP || 0, srcDur: o.srcDur || 0, vol: o.vol == null ? 1 : o.vol, fit: o.fit || 'full', muteOrig: !!o.muteOrig };
+  aclips.push(c); selClip = c.id; selSeg = null; selTrack = null; ann.select(null); clipUi(); clipChanged(); return c;
+}
+function splitClip(c) {
+  const at = now() - c.t0; if (at <= 0.1 || at >= c.dur - 0.1) return;
+  const d = addClip({ ...c, t0: c.t0 + at, dur: c.dur - at, inP: (c.inP || 0) + at }); c.dur = at; selClip = d.id; clipChanged();
+}
+function removeClip() {
+  const c = aclips.find(x => x.id === selClip); if (!c) return;
+  if (c.el && c.el.pause) { c.el.pause(); try { c.gain && c.gain.disconnect(); } catch { } }
+  aclips = aclips.filter(x => x !== c); selClip = null; clipUi(); clipChanged();
+  UI.toast('Removed from the timeline', 2500);
+}
+// bring a file in (picked or dropped) and place it at time t
+async function placeFile(r, t, wantKind) {
+  if (!r) return;
+  const kind = r.kind === 'audio' ? (wantKind === 'voice' ? 'voice' : 'music') : r.kind;
+  t = Math.max(0, Math.min(t, Math.max(0, duration - 0.3)));
+  if (kind === 'image') { addClip({ kind, file: r.file, url: r.url, name: r.label || r.name, t0: t, dur: Math.min(4, duration - t) }); UI.toast('Image added for 4 s. Drag its edges to change how long it shows', 4500); return; }
+  const srcDur = await probeDur(r.url, kind === 'video' ? 'video' : 'audio');
+  if (!srcDur) { UI.toast('Could not read that file (unsupported format?)', 4500); return; }
+  addClip({ kind, file: r.file, url: r.url, name: r.label || r.name, t0: t, dur: Math.min(srcDur, Math.max(0.3, duration - t)), srcDur, muteOrig: kind === 'video' });
+  UI.toast(kind === 'video' ? 'Video inserted on the Overlay track. Right-click it for full screen / picture in picture' : 'Music added. Drag to move it, drag its edges to trim it', 5000);
+}
+async function addMusic() { if (exporting || voRec) return; video.pause(); const t = now(); placeFile(await api.mediaPick({ videoPath: init.path, kind: 'audio' }).catch(() => null), t); }
+async function insertVisual(kind, t) { if (exporting || voRec) return; video.pause(); placeFile(await api.mediaPick({ videoPath: init.path, kind }).catch(() => null), t == null ? now() : t); }
+function toggleVoiceOver() {
+  if (exporting) return;
+  if (voRec) { stopVoiceOver(); return; }
+  // start the video straight away (inside the click, so the browser lets it play), then set up the microphone
+  const startT = now() >= trimEnd - 0.2 ? trimStart : now();
+  voRec = { live: false }; $('voBtn').classList.add('rec'); $('voBtn').lastChild.textContent = 'Stop voice-over';
+  if (now() !== startT) video.currentTime = startT;
+  const a = ensureAudio(); a.preview.gain.value = 0; if (a.ac.state === 'suspended') a.ac.resume().catch(() => { });
+  ann.select(null); video.play().catch(() => { });
+  startVoiceOver(startT).catch((e) => { UI.toast('Voice-over failed: ' + (e && e.message || e), 4000); cleanupVoiceOver(); });
+}
+async function startVoiceOver(startT) {
+  const ok = await api.micCheck().catch(() => false);
+  if (!ok) { UI.toast('Allow microphone access to record a voice-over', 4500); cleanupVoiceOver(); return; }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  if (!voRec) { stream.getTracks().forEach(t => t.stop()); return; }
+  const mime = ['audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  video.currentTime = startT; // line the recording up with the video
+  Object.assign(voRec, { rec, stream, chunks, t0: startT, started: performance.now(), live: false });
+  rec.onstop = async () => {
+    const vr = voRec; stream.getTracks().forEach(t => t.stop());
+    const dur = (performance.now() - vr.started) / 1000;
+    const buf = await new Blob(chunks, { type: 'audio/webm' }).arrayBuffer();
+    cleanupVoiceOver();
+    if (dur < 0.4 || !buf.byteLength) { UI.toast('That voice-over was too short'); return; }
+    const r = await api.audioSaveVoiceOver({ videoPath: init.path, buf }).catch(() => null);
+    if (!r) { UI.toast('Could not save the voice-over', 4000); return; }
+    addClip({ kind: 'voice', file: r.file, url: r.url, name: 'Voice-over ' + UI.fmt(vr.t0), t0: vr.t0, dur, srcDur: dur });
+    UI.toast('Voice-over added. Drag it to move it, right-click for more', 5000);
+  };
+  rec.start(250); voRec.live = true;
+}
+function stopVoiceOver() {
+  if (!voRec) return; video.pause();
+  if (voRec.rec && voRec.rec.state !== 'inactive') { voRec.live = false; voRec.rec.stop(); } else cleanupVoiceOver();
+}
+function cleanupVoiceOver() {
+  if (voRec && voRec.stream) voRec.stream.getTracks().forEach(t => t.stop());
+  voRec = null; $('voBtn').classList.remove('rec'); $('voBtn').lastChild.textContent = 'Voice-over';
+  if (audio) audio.preview.gain.value = $('mute').checked ? 0 : 1;
+  video.pause(); clipsSync(true); mark();
+}
+// drop files from Finder / Explorer straight onto the timeline (at the drop position)
+$('tl').addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('tl').classList.add('drop'); } });
+$('tl').addEventListener('dragleave', () => $('tl').classList.remove('drop'));
+$('tl').addEventListener('drop', async (e) => {
+  e.preventDefault(); $('tl').classList.remove('drop'); if (exporting || voRec || !duration) return;
+  let t = pxToTime(e.clientX);
+  for (const f of [...e.dataTransfer.files]) {
+    const src = api.pathForFile(f); if (!src) continue;
+    const r = await api.mediaImport({ videoPath: init.path, src }).catch(() => null);
+    if (!r) { UI.toast('Not a supported video, audio or image file: ' + f.name, 4000); continue; }
+    await placeFile(r, t);
+    const c = aclips.find(x => x.id === selClip); if (c) t = Math.min(duration - 0.3, c.t0 + c.dur);
+  }
+});
+
+function splitHere() {
+  if (!duration || exporting) return; video.pause();
+  const c = aclips.find(x => x.id === selClip); if (c && now() > c.t0 && now() < c.t0 + c.dur) { splitClip(c); return; }
+  const t = now(); if (t < 0.1 || t > duration - 0.1) { UI.toast('Move the playhead inside the video to split'); return; }
+  if (splits.some(x => Math.abs(x - t) < 0.1)) return;
+  splits.push(t); splits.sort((a, b) => a - b); selSeg = segAt(t); if (!selTrack) selTrack = 'video'; buildTracks(); saveSoon();
+  UI.toast('Split. Click a section on any track (right-click for options)', 3500);
+}
+function deleteSection() {
+  if (!duration || exporting) return;
+  if (selClip) { removeClip(); return; }
+  if (!selSeg) { UI.toast('Click a section on the Video, Camera or Audio track first (use Split to make sections)', 3500); return; }
+  video.pause(); const [a, b] = selSeg; const at = now();
+  ann.add({ id: 'cu' + Date.now().toString(36), type: 'cut', t0: a, t1: b }, false);
+  ann.changed(); selSeg = null; selTrack = null; buildRuler();
+  if (at >= a && at < b) seek(b >= trimEnd ? Math.max(trimStart, a - 0.05) : b);
+  UI.toast('Section removed. Playback skips it and continues. Ctrl+Z brings it back', 4500);
 }
 
 function buildLanes() {
@@ -254,7 +660,7 @@ let saveT = null;
 function saveSoon() {
   clearTimeout(saveT); $('saveState').textContent = 'Saving…';
   saveT = setTimeout(async () => {
-    const ok = await api.saveProject({ videoPath: init.path, data: { version: 1, objects: ann.objects, trimStart, trimEnd, voice, camera: cam.cfg } }).catch(() => false);
+    const ok = await api.saveProject({ videoPath: init.path, data: { version: 1, objects: ann.objects, trimStart, trimEnd, voice, camera: cam.cfg, splits, audioClips: aclips.map(({ id, kind, file, name, t0, dur, inP, srcDur, vol, fit, muteOrig }) => ({ id, kind, file, name, t0, dur, inP, srcDur, vol, fit, muteOrig })) } }).catch(() => false);
     $('saveState').textContent = ok ? 'Edits saved' : 'Could not save edits';
   }, 700);
 }
@@ -281,7 +687,7 @@ async function exportVideo() {
   const out = document.createElement('canvas'); out.width = EW; out.height = EH;
   const octx = out.getContext('2d');
   const stream = out.captureStream(30);
-  if (!voice.noAudio) a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  if (!voice.noAudio || aclips.length) a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(1e6, EW * EH * 30 * Number($('expQ').value || 0.05)))), audioBitsPerSecond: 96000 });
   const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 
@@ -297,7 +703,7 @@ async function exportVideo() {
   rec.start(1000);
   await video.play().catch(() => { });
   const timer = setInterval(() => {
-    applySections();
+    applySections(); clipsSync(false);
     draw();
     const p = Math.min(1, (now() - trimStart - cutBefore(now())) / Math.max(0.01, finalLength()));
     modal.querySelector('#xp').style.width = (p * 100) + '%'; modal.querySelector('#xpl').textContent = Math.round(p * 100) + '%';
@@ -368,14 +774,22 @@ function onDuration(d) {
 
   ann = new Annot.Annotator(cv, {
     W, H, isVideo: true, getTime: now, getDuration: () => duration,
+    takeSectionRange: (tool) => { if (tool === 'zoom' && zoomRange) { const r = zoomRange; zoomRange = null; return r; } if (pendingRange && (tool === 'blur' || tool === 'highlight')) { const r = pendingRange; pendingRange = null; return r; } return null; },
     onChange: (structural) => { mark(); props && props.refresh(); if (structural) { buildLanes(); buildRuler(); saveSoon(); } },
     onSelect: (o, f) => { props && props.refresh(f); buildLanes(); mark(); },
     onTool: (t) => { rail && rail.setActive(t); props && props.refresh(); }
   });
   if (project && Array.isArray(project.objects)) {
     ann.load(project.objects);
+    if (Array.isArray(project.splits)) splits = project.splits.map(Number).filter(t => isFinite(t) && t > 0 && t < duration);
     if (project.trimEnd > 0) { trimStart = project.trimStart || 0; trimEnd = Math.min(duration, project.trimEnd); }
     $('saveState').textContent = 'Edits restored';
+  }
+  if (project && Array.isArray(project.audioClips)) {
+    for (const c of project.audioClips) {
+      const r = await api.audioRegister({ videoPath: init.path, file: c.file }).catch(() => null);
+      if (r && Number(c.dur) > 0) aclips.push({ id: String(c.id), kind: ['voice', 'music', 'video', 'image'].includes(c.kind) ? c.kind : 'music', file: c.file, url: r.url, name: String(c.name || r.name), t0: Math.max(0, Number(c.t0) || 0), dur: Number(c.dur), inP: Math.max(0, Number(c.inP) || 0), srcDur: Number(c.srcDur) || 0, vol: Math.max(0, Math.min(2, c.vol == null ? 1 : Number(c.vol))), fit: c.fit === 'pip' ? 'pip' : 'full', muteOrig: !!c.muteOrig });
+    }
   }
   if (init.camera) await setupCamera(project && project.camera);
   if (project && project.voice) Object.assign(voice, {
@@ -393,7 +807,9 @@ function onDuration(d) {
     hint: 'Pause where you want something to appear, pick a tool, then draw. It shows for 3 s by default – adjust in the timeline.<br><br><b>Zoom</b>: pick the zoom tool and drag over the area to magnify. It animates in and out during playback and in the export.<br><br><b>Keys</b>: Space play · , . frame step · [ ] trim · Ctrl+E export'
   });
   buildRuler(); buildLanes(); applyView(); mark();
+  loadWave();
   video.addEventListener('seeked', mark); video.addEventListener('play', mark); video.addEventListener('pause', mark);
+  ['seeked', 'play', 'pause'].forEach(ev => video.addEventListener(ev, () => clipsSync(true)));
   if (cam.el) {
     video.addEventListener('play', () => { camSync(true); cam.el.play().catch(() => { }); });
     video.addEventListener('pause', () => { cam.el.pause(); camSync(true); });
@@ -417,8 +833,12 @@ async function setupCamera(saved) {
     for (const k of ['size', 'x', 'y']) if (isFinite(saved[k])) cfg[k] = Math.max(0, Math.min(1, Number(saved[k])));
     cfg.size = Math.max(0.1, Math.min(0.6, cfg.size));
     cfg.mirror = saved.mirror !== false; cfg.border = saved.border !== false;
+    const bg = String(saved.bg || 'none'); cfg.bg = ['none', 'blur', 'cutout', 'image'].includes(bg) || (bg.startsWith('tpl:') && CamFX.TEMPLATES[bg.slice(4)]) ? bg : 'none';
+    if (cfg.bg === 'image' && typeof saved.bgImage === 'string' && saved.bgImage.startsWith('data:image/')) cfg.bgImage = saved.bgImage; else if (cfg.bg === 'image') cfg.bg = 'none';
+    if (isFinite(saved.bgBlur)) cfg.bgBlur = Math.max(0.005, Math.min(0.06, Number(saved.bgBlur)));
   }
   cam.cfg = cfg;
+  if (cfg.bg && cfg.bg !== 'none') CamFX.load();
   $('camBtn').classList.remove('hidden');
   camPanelUi();
   camSync(true);
@@ -429,6 +849,11 @@ function camPanelUi() {
   document.querySelectorAll('#camShapeSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === c.shape));
   $('camSizeR').value = String(Math.round(c.size * 100));
   $('camMirrorC').checked = c.mirror; $('camBorderC').checked = c.border;
+  const bg = c.bg || 'none';
+  document.querySelectorAll('#camBgSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === bg));
+  document.querySelectorAll('#camBgTpl button').forEach(b => b.classList.toggle('active', b.dataset.v === bg));
+  $('camBlurRow').classList.toggle('hidden', bg !== 'blur'); $('camBlurR').value = String(Math.round((c.bgBlur || 0.025) * 1000));
+  if (CamFX.failed()) $('camBgNote').textContent = 'Background effects could not start on this computer.';
   $('camNote').textContent = c.layout === 'bubble' ? 'Tip: drag the camera on the video to move it, or drag its lower-right edge to resize.'
     : c.layout === 'side' ? 'Side by side is shown while playing and in the export. While paused you see the full screen so you can annotate it.'
       : 'The camera is hidden, except in parts you add below.';
@@ -457,6 +882,26 @@ document.querySelectorAll('#camShapeSeg button').forEach(b => { b.onclick = () =
 document.querySelectorAll('#camPosRow .corners button').forEach(b => { b.onclick = () => { FaceCam.place(cam.cfg, b.dataset.v, W, H); setCam({}); }; });
 $('camSizeR').oninput = () => { cam.cfg.size = Number($('camSizeR').value) / 100; mark(); };
 $('camSizeR').onchange = () => setCam({ size: Number($('camSizeR').value) / 100 });
+function setCamBg(v) {
+  if (!cam.cfg) return;
+  if (v === 'image') { api.pickImage().then((src) => { if (src) { cam.cfg.bgImage = src; setCam({ bg: 'image' }); } }); return; }
+  if (v !== 'none') { CamFX.load(); if (!cam.cfg.bg || cam.cfg.bg === 'none') UI.toast('Finding you in the camera… the first time takes a second', 2500); }
+  setCam({ bg: v });
+}
+document.querySelectorAll('#camBgSeg button').forEach(b => { b.onclick = () => setCamBg(b.dataset.v); });
+(() => {
+  const box = $('camBgTpl');
+  for (const [k, t] of Object.entries(CamFX.TEMPLATES)) {
+    const c = document.createElement('canvas'); c.width = 96; c.height = 54; t.paint(c.getContext('2d'), 96, 54);
+    const b = document.createElement('button'); b.dataset.v = 'tpl:' + k; b.title = t.name + ' background'; b.textContent = t.name; b.style.backgroundImage = `url(${c.toDataURL()})`;
+    b.onclick = () => setCamBg('tpl:' + k); box.appendChild(b);
+  }
+  const b = document.createElement('button'); b.dataset.v = 'image'; b.textContent = 'Picture…'; b.title = 'Use your own picture as the background'; b.style.background = '#374151';
+  b.onclick = () => setCamBg('image'); box.appendChild(b);
+})();
+$('camBlurR').oninput = () => { cam.cfg.bgBlur = Number($('camBlurR').value) / 1000; mark(); };
+$('camBlurR').onchange = () => setCam({ bgBlur: Number($('camBlurR').value) / 1000 });
+window.addEventListener('camfx-frame', mark);
 $('camMirrorC').onchange = () => setCam({ mirror: $('camMirrorC').checked });
 $('camBorderC').onchange = () => setCam({ border: $('camBorderC').checked });
 
@@ -467,7 +912,7 @@ function camHit(e) {
   if (!cam.cfg || FaceCam.modeAt(cam.cfg, camSegs(), now()).mode !== 'bubble' || !ann || ann.tool !== 'select' || !video.paused || exporting) return null;
   const p = ann.pt(e), r = FaceCam.bubbleRect(cam.cfg, W, H);
   if (p.x < r.x || p.y < r.y || p.x > r.x + r.w || p.y > r.y + r.h) return null;
-  if (cam.cfg.shape === 'circle' && Math.hypot(p.x - (r.x + r.w / 2), p.y - (r.y + r.h / 2)) > r.w / 2 + 4) return null;
+  if (cam.cfg.shape === 'circle' && cam.cfg.bg !== 'cutout' && Math.hypot(p.x - (r.x + r.w / 2), p.y - (r.y + r.h / 2)) > r.w / 2 + 4) return null;
   const edge = Math.max(r.w, r.h) * 0.22;
   return { p, r, mode: (p.x > r.x + r.w - edge && p.y > r.y + r.h - edge) ? 'resize' : 'move' };
 }
@@ -518,6 +963,13 @@ function addSection(type) {
   return o;
 }
 $('cutBtn').onclick = () => addSection('cut');
+$('splitBtn').onclick = splitHere;
+$('musicBtn').onclick = addMusic;
+$('voBtn').onclick = toggleVoiceOver;
+$('zoomSecBtn').onclick = zoomSection;
+$('insertBtn').onclick = () => insertVisual('video');
+$('clipVol').oninput = () => { const c = aclips.find(x => x.id === selClip); if (!c) return; c.vol = Number($('clipVol').value) / 100; $('clipVolVal').textContent = Math.round(c.vol * 100) + '%'; if (c.gain) c.gain.gain.value = c.vol; saveSoon(); };
+$('delSecBtn').onclick = deleteSection;
 $('muteBtn').onclick = () => addSection('mute');
 $('trimReset').onclick = () => { trimStart = 0; trimEnd = duration; buildRuler(); saveSoon(); };
 $('vPreset').onchange = () => setVoice({ preset: $('vPreset').value });
@@ -546,6 +998,8 @@ document.addEventListener('keydown', (e) => {
   if (ctrl && k === '-') { e.preventDefault(); zoomBy(0.8); return; }
   if (ctrl && k === '0') { e.preventDefault(); fitMode = true; applyView(); return; }
   if (e.key === ' ') { e.preventDefault(); togglePlay(); return; }
+  if (!ctrl && !e.altKey && k === 's') { e.preventDefault(); splitHere(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && (selSeg || selClip) && !ann.selected()) { e.preventDefault(); deleteSection(); return; }
   if (e.key === ',') { $('back').click(); return; }
   if (e.key === '.') { $('fwd').click(); return; }
   if (e.key === '[') { $('trimIn').click(); return; }

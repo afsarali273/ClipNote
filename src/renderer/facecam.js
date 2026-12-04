@@ -40,15 +40,26 @@
   }
 
   // draw the camera frame into rect r, cropped to fill ("cover") and clipped to the shape
+  // camera frame with the background effect applied (camfx.js); a <video> or a <canvas>
+  const camSrc = (el, cfg) => window.CamFX ? window.CamFX.frame(el, cfg) : el;
+  const srcSize = (s) => s ? (s.videoWidth ? [s.videoWidth, s.videoHeight, s.readyState >= 2] : [s.width, s.height, s.width > 0]) : [0, 0, false];
   function drawCam(c, el, r, cfg, unit) {
+    const src = camSrc(el, cfg), [vw, vh, ok] = srcSize(src);
+    if (window.CamFX && CamFX.isCutout(cfg)) { // only the person, no frame: a soft shadow follows their outline
+      if (!ok) return;
+      c.save(); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = unit * 2; c.shadowOffsetY = unit * 0.5;
+      const s = Math.max(r.w / vw, r.h / vh), dw = vw * s, dh = vh * s;
+      if (cfg.mirror) { c.translate(r.x + r.w, r.y); c.scale(-1, 1); c.drawImage(src, (r.w - dw) / 2, (r.h - dh) / 2, dw, dh); }
+      else c.drawImage(src, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+      c.restore(); return;
+    }
     c.save();
     if (cfg.border) { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = unit * 1.6; c.shadowOffsetY = unit * 0.4; shapePath(c, r, cfg.shape); c.fillStyle = '#000'; c.fill(); c.shadowColor = 'transparent'; }
     shapePath(c, r, cfg.shape); c.clip();
-    const vw = el && el.videoWidth, vh = el && el.videoHeight;
-    if (vw && vh && el.readyState >= 2) {
+    if (ok && vw && vh) {
       const s = Math.max(r.w / vw, r.h / vh), dw = vw * s, dh = vh * s;
-      if (cfg.mirror) { c.translate(r.x + r.w, r.y); c.scale(-1, 1); c.drawImage(el, (r.w - dw) / 2, (r.h - dh) / 2, dw, dh); }
-      else c.drawImage(el, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+      if (cfg.mirror) { c.translate(r.x + r.w, r.y); c.scale(-1, 1); c.drawImage(src, (r.w - dw) / 2, (r.h - dh) / 2, dw, dh); }
+      else c.drawImage(src, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
     } else { c.fillStyle = '#2b2f39'; c.fillRect(r.x, r.y, r.w, r.h); }
     c.restore();
     if (cfg.border) { c.save(); shapePath(c, r, cfg.shape); c.lineWidth = Math.max(2, unit * 0.45); c.strokeStyle = 'rgba(255,255,255,.95)'; c.stroke(); c.restore(); }
@@ -75,11 +86,12 @@
     if (faceCanvas.width !== W || faceCanvas.height !== H) { faceCanvas.width = W; faceCanvas.height = H; }
     const c = faceCanvas.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
-    const vw = el.videoWidth, vh = el.videoHeight;
-    if (vw && vh && el.readyState >= 2) {
+    if (window.CamFX && CamFX.isCutout(cfg)) CamFX.TEMPLATES.studio.paint(c, W, H);
+    const src = camSrc(el, cfg), [vw, vh, ok] = srcSize(src);
+    if (ok && vw && vh) {
       const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s;
       if (cfg.mirror) { c.translate(W, 0); c.scale(-1, 1); }
-      c.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      c.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
     }
     return faceCanvas;
   }

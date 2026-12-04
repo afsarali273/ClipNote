@@ -20,6 +20,9 @@ const APP_NAME = 'ClipNote';
 const SCHEME = 'clipnote';
 const ORIGIN = `${SCHEME}://app`;
 const UI_DIR = path.join(__dirname, 'renderer');
+// macOS only lets a window float over another app's full-screen Space if it is a panel (NSPanel); visibleOnFullScreen
+// is ignored for normal windows of an app that has a Dock icon. Used for the toolbar, camera bubble and snip overlay.
+const OVERLAY = process.platform === 'darwin' ? { type: 'panel' } : {};
 const ICON = path.join(__dirname, 'assets', 'icon.png');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -102,8 +105,10 @@ function registerMedia(p) {
 }
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
-  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime'
+  '.png': 'image/png', '.wasm': 'application/wasm', '.tflite': 'application/octet-stream', '.binarypb': 'application/octet-stream', '.data': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp'
 };
 
 function handleProtocol() {
@@ -170,7 +175,7 @@ function createToolbar() {
   const onScreen = pos && screen.getAllDisplays().some(d => pos.x >= d.bounds.x - 50 && pos.x < d.bounds.x + d.bounds.width && pos.y >= d.bounds.y - 10 && pos.y < d.bounds.y + d.bounds.height);
   if (!onScreen) pos = { x: Math.round(wa.x + (wa.width - W) / 2), y: wa.y + 12 };
   toolbarWin = new BrowserWindow({
-    x: pos.x, y: pos.y, width: W, height: H, frame: false, transparent: true, resizable: false,
+    ...OVERLAY, x: pos.x, y: pos.y, width: W, height: H, frame: false, transparent: true, resizable: false,
     maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
     hasShadow: false, show: false, title: APP_NAME, icon: ICON,
     webPreferences: baseWebPrefs({ backgroundThrottling: false })
@@ -258,18 +263,19 @@ function openPicker() {
 
 function openCamBubble() {
   closeCamBubble();
-  if (IS_MAC) return; // macOS capture ignores content protection, so the preview would be recorded twice
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), wa = display.workArea;
   const D = { s: 150, m: 190, l: 240 }[settings.camSize] || 190, m = 24;
   const right = settings.camPos.includes('r'), bottom = settings.camPos.includes('b');
   const w = settings.camShape === 'circle' ? D : Math.round(D * 4 / 3), h = D;
   camBubbleWin = new BrowserWindow({
+    ...OVERLAY,
     x: right ? wa.x + wa.width - w - m : wa.x + m, y: bottom ? wa.y + wa.height - h - m : wa.y + m, width: w, height: h,
     frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: false, show: false, title: `${APP_NAME} camera`,
     webPreferences: baseWebPrefs({ backgroundThrottling: false })
   });
   camBubbleWin.setAlwaysOnTop(true, 'screen-saver');
+  if (IS_MAC) camBubbleWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   camBubbleWin.setContentProtection(true);
   initPayloads.set(camBubbleWin.webContents.id, pick(settings, ['cameraDeviceId', 'camShape', 'camMirror']));
   camBubbleWin.loadURL(uiUrl('camera-bubble.html'));
@@ -325,7 +331,7 @@ async function screenshotRegion() {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const img = await withToolbarHidden(() => captureDisplayImage(display));
     snipWin = new BrowserWindow({
-      ...display.bounds, frame: false, transparent: false, resizable: false, movable: false, skipTaskbar: true,
+      ...OVERLAY, ...display.bounds, frame: false, transparent: false, resizable: false, movable: false, skipTaskbar: true,
       alwaysOnTop: true, fullscreenable: false, show: false, backgroundColor: '#000000', hasShadow: false, enableLargerThanScreen: true,
       webPreferences: baseWebPrefs()
     });
@@ -616,7 +622,10 @@ function setupIpc() {
     if (!toolbarWin) return;
     const [curX, curY] = toolbarWin.getPosition();
     const W = Math.max(36, Math.min(800, Math.round(w))), H = Math.max(36, Math.min(200, Math.round(h)));
-    toolbarWin.setResizable(true); toolbarWin.setBounds({ x: curX, y: curY, width: W, height: H }); toolbarWin.setResizable(false);
+    // Windows ignores setBounds on a non-resizable window; on macOS toggling it re-applies the panel style mask (and logs a warning)
+    if (!IS_MAC) toolbarWin.setResizable(true);
+    toolbarWin.setBounds({ x: curX, y: curY, width: W, height: H });
+    if (!IS_MAC) toolbarWin.setResizable(false);
   });
 
   // picker
@@ -802,6 +811,36 @@ function setupIpc() {
     if (!isKnownMedia(videoPath)) return false;
     fs.writeFileSync(videoPath + '.clipnote.json', JSON.stringify(data)); return true;
   });
+  // ---- extra audio on the video's timeline (music, voice-over). Files live next to the recording as
+  // "<name>.audio-<id>.<ext>" so they stay with the project and only such files can be served back.
+  const audioBase = (videoPath) => path.basename(videoPath).replace(/\.[^.]+$/, '');
+  const audioAllowed = (videoPath, file) => isKnownMedia(videoPath) && typeof file === 'string' && path.dirname(file) === path.dirname(videoPath) && [audioBase(videoPath) + '.audio-', audioBase(videoPath) + '.clip-'].some(p => path.basename(file).startsWith(p)) && fs.existsSync(file);
+  const kindOf = (file) => { const m = MIME[path.extname(file).toLowerCase()] || ''; return m.startsWith('audio/') ? 'audio' : m.startsWith('video/') ? 'video' : (m.startsWith('image/') && m !== 'image/svg+xml') ? 'image' : null; };
+  const audioReply = (file) => ({ file, name: path.basename(file), kind: kindOf(file), url: `${ORIGIN}/media/${registerMedia(file)}` });
+  // copy a user-chosen media file next to the recording, so the project keeps working if the original moves
+  const importMedia = (videoPath, src) => {
+    const ext = path.extname(src).toLowerCase(), kind = kindOf(src);
+    if (!kind || !fs.existsSync(src) || !fs.statSync(src).isFile()) return null;
+    const dest = path.join(path.dirname(videoPath), `${audioBase(videoPath)}.${kind === 'audio' ? 'audio' : 'clip'}-${Date.now().toString(36)}${ext}`);
+    fs.copyFileSync(src, dest);
+    return { ...audioReply(dest), label: path.basename(src) };
+  };
+  const PICK = { audio: ['Audio', ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac']], video: ['Video', ['mp4', 'mov', 'webm', 'mkv']], image: ['Images', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']] };
+  handle('media:pick', async (e, { videoPath, kind }) => {
+    if (!isKnownMedia(videoPath) || !PICK[kind]) return null;
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { properties: ['openFile'], filters: [{ name: PICK[kind][0], extensions: PICK[kind][1] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return importMedia(videoPath, r.filePaths[0]);
+  });
+  handle('media:import', (e, { videoPath, src }) => (isKnownMedia(videoPath) && typeof src === 'string' && path.isAbsolute(src)) ? importMedia(videoPath, src) : null);
+  handle('audio:saveVoiceOver', (e, { videoPath, buf }) => {
+    if (!isKnownMedia(videoPath) || !buf) return null;
+    const dest = path.join(path.dirname(videoPath), `${audioBase(videoPath)}.audio-vo-${Date.now().toString(36)}.webm`);
+    fs.writeFileSync(dest, Buffer.from(buf));
+    return audioReply(dest);
+  });
+  handle('audio:register', (e, { videoPath, file }) => audioAllowed(videoPath, file) ? audioReply(file) : null);
+  handle('mic:check', () => micAccessCheck());
   on('shell:show', (e, file) => file && shell.showItemInFolder(file));
   on('shell:openPath', (e, file) => file && shell.openPath(file));
 }
