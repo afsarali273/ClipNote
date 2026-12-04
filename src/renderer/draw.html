@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>ClipNote draw</title>
+<style>
+  /* Full-screen transparent layer over the recorded screen. Everything drawn here IS recorded. */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  body.pen, body.highlighter, body.line, body.arrow, body.rect, body.ellipse, body.zoom { cursor: crosshair; }
+  body.text { cursor: text; } body.laser, body.spotlight { cursor: none; }
+  #txt { position: fixed; min-width: 40px; outline: 1px dashed rgba(255,255,255,.7); background: rgba(0,0,0,.15); padding: 2px 4px; white-space: pre; font-weight: 600; font-family: "Segoe UI", -apple-system, system-ui, sans-serif; line-height: 1.2; }
+</style>
+</head>
+<body class="pointer">
+<canvas id="cv"></canvas>
+<script src="draw.js"></script>
+</body>
+</html>

@@ -18,6 +18,17 @@ contextBridge.exposeInMainWorld('api', {
   onRecBegin: listen('rec:begin'),
   onRecCommand: listen('rec:command'),
 
+  // draw on screen
+  drawToggle: (on) => ipcRenderer.send('draw:toggle', on),
+  drawSet: (patch) => ipcRenderer.send('draw:set', patch),
+  drawCommand: (c) => ipcRenderer.send('draw:command', c),
+  drawFocus: () => ipcRenderer.invoke('draw:focus'),
+  drawSnapshot: () => ipcRenderer.invoke('draw:snapshot'),
+  drawPanelSize: (w, h) => ipcRenderer.send('draw:panelSize', { w, h }),
+  onDrawState: listen('draw:state'),
+  onDrawCommand: listen('draw:command'),
+  onDrawActive: listen('draw:active'),
+
   // picker
   listSources: () => ipcRenderer.invoke('sources:list'),
   startRecording: (opts) => ipcRenderer.send('picker:start', opts),

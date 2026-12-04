@@ -32,6 +32,7 @@ Built for software engineers and QA: capture a bug, mark it up, cut a clean vide
   - [The toolbar](#the-toolbar)
   - [Screenshots and the image editor](#screenshots-and-the-image-editor)
   - [Recording the screen](#recording-the-screen)
+  - [Draw on the screen](#draw-on-the-screen)
   - [Voice enhancement](#voice-enhancement)
   - [Camera (face cam)](#camera-face-cam)
   - [The video editor](#the-video-editor)
@@ -56,6 +57,7 @@ Built for software engineers and QA: capture a bug, mark it up, cut a clean vide
 | 🎙️ **Voice enhancement** | Noise reduction, clearer speech, boost and auto volume, on-device |
 | 🙂 **Face cam** | Webcam as a bubble or side by side, saved as its own track so you can change it later |
 | 🌫️ **Camera backgrounds** | Blur the room, replace it with a template or your own picture, or show **only you** (no background), like Teams |
+| ✍️ **Draw on screen** | Pen, highlighter, shapes, text, laser pointer, spotlight, zoom and whiteboard, live on the screen and recorded into the video |
 | ✂️ **Snip & screen** | Region or full-screen screenshots, straight into the annotator |
 | 🖍️ **Annotate** | Arrows, boxes, text, pen, highlighter, blur, numbered steps, images, crop |
 | 🎬 **Video editor** | Separate Video / Camera / Audio tracks, split, delete sections, per-section zoom, captions, blur, right-click menus |
@@ -141,6 +143,7 @@ The toolbar floats above other windows, including apps in full-screen mode on ma
 | **Pause** | Pause / resume | `Ctrl+Alt+P` | `Ctrl+Option+P` |
 | **Snip** | Region screenshot | `Ctrl+Alt+S` | `Ctrl+Option+S` |
 | **Screen** | Full-screen screenshot | `Ctrl+Alt+F` | `Ctrl+Option+F` |
+| **✎ Draw** | Draw-on-screen tools on / off | `Ctrl+Alt+D` | `Ctrl+Option+D` |
 | **QA** | QA session options | | |
 | **⋯** | Folders, settings, quit | | |
 | **⌄** | Hide to the tray / menu bar | | |
@@ -188,6 +191,32 @@ Hold **Shift** for straight lines and perfect squares. The right panel changes c
 
 > On Windows the toolbar is hidden from the recording. On macOS the system capture cannot hide it, so drag it out of the way (screenshots still hide it automatically). System audio is not available on macOS.
 
+### Draw on the screen
+
+Mark up the screen **live**, while you record or present: everything you draw is recorded into the video, the tool panel is not (see the note below).
+
+1. Click **✎** on the toolbar (also shown while recording), press `Ctrl+Alt+D` (`Ctrl+Option+D` on macOS), or pick **Draw on screen** from the tray / menu-bar menu.
+2. A tool panel appears on the left of the screen. Pick a tool, colour and size.
+3. Draw. Switch to **Pointer** (`V` or `Esc`) to use your apps again: the drawings stay on screen.
+4. Click **✎** again (or ✕ on the panel) to close the tools and remove the drawings.
+
+| Tool | Key | What it does |
+|---|---|---|
+| Pointer | `V` / `Esc` | Use your apps normally; drawings stay |
+| Pen | `P` | Freehand writing, like a whiteboard marker |
+| Highlighter | `H` | Wide, see-through marker for lines and sections |
+| Line / Arrow | `L` / `A` | Straight line, arrow |
+| Rectangle / Ellipse | `R` / `O` | Box or circle something (`Shift` for square / circle) |
+| Text | `T` | Click, type, `Enter` to place (`Shift+Enter` for a new line, `Esc` to cancel) |
+| Laser pointer | `X` | A glowing dot with a short trail; your apps stay clickable |
+| Spotlight | `S` | Dims everything except a circle around the mouse; apps stay clickable |
+| Zoom | `Z` | Drag over an area to magnify it smoothly; you can draw on the zoomed view. Click or `Esc` to zoom back out |
+| Fading ink | `F` | New drawings disappear by themselves after 3 seconds |
+| Whiteboard | `B` | White board, then black board, then off: a clean page to write on |
+| Undo / Clear | `Ctrl+Z` / `Delete` | Remove the last drawing / everything |
+
+> **Recording note.** The drawing layer covers the display the toolbar is on, so record **Entire screen** (a single-window recording does not include it). On Windows the tool panel and toolbar are hidden from the recording. On macOS the system capture cannot hide windows, so the panel shows in the video: drag it to a corner, or close it with `Ctrl+Option+D` when you are done.
+
 ### Voice enhancement
 
 The **Voice** row in the recording setup cleans up your microphone while you record, on your computer.
@@ -234,12 +263,17 @@ Your edits auto-save next to the recording (`*.clipnote.json`), so you can close
 
 #### Basic editing, step by step
 
-1. **Play / pause** with the ▶ button or `Space`. Step frames with `,` and `.`.
-2. **Split** at the playhead with **Split** or `S`. All recording tracks are split together.
-3. **Click a section** on a track to select it.
-4. **Delete section** (`Delete`) removes it. Playback and the export skip the gap and carry on. `Ctrl+Z` brings it back; you can also right-click the hatched part → **Restore**.
-5. **Trim** the start and end with **Start here** / **End here** (`[` / `]`).
-6. **Cut out** adds a red bar you can drag over any part to remove; **Mute part** (`M`) silences a part while the video keeps playing.
+The editor shows a short **How to edit** tip the first time; it is all you need for most videos.
+
+1. **Play / pause** with ▶ or `Space`. Click the timeline to move the red line (the playhead).
+2. Move to where an unwanted part **starts** and click **Split** (`S`). Move to where it **ends** and click **Split** again.
+3. **Click the part** between the two splits to select it.
+4. Click **Delete part** (`Delete`). Playback and the export skip it and carry on with the rest.
+5. Made a mistake? `Ctrl+Z` (`Cmd+Z`) undoes it, or right-click the hatched part → **Restore**.
+
+Shortcuts for the ends of the video: `[` deletes **everything before** the red line, `]` deletes **everything after** it (also on the right-click menu). To silence a part instead of removing it, select it and press `M` (or right-click → **Mute this section**).
+
+The toolbar under the video has just two groups: **Edit** (Split, Delete part, Zoom) and **Add** (Video, Music, Voice-over). Everything else is on the right-click menus.
 
 #### Right-click menus
 
@@ -257,7 +291,7 @@ Effects added from a section menu apply **only to that section and that track**.
 
 1. Split at the start and end of the part you want.
 2. Click that section on the **Video** track.
-3. Click **Zoom section** (or right-click → *Zoom into part of the screen…*).
+3. Click **Zoom** (or right-click → *Zoom into part of the screen…*).
 4. Drag over the area to magnify. It zooms in and out smoothly, for exactly that section.
 
 #### Captions, text and drawings
@@ -268,9 +302,9 @@ Pause where something should appear, pick a tool on the left and draw. Each anno
 
 | To… | Do this |
 |---|---|
-| **Add music** | **Add music** (or right-click the Audio track). Pick an MP3, M4A, WAV, AAC, OGG or FLAC file. It is placed at the playhead on the MUSIC track. |
+| **Add music** | **Music** (or right-click the Audio track). Pick an MP3, M4A, WAV, AAC, OGG or FLAC file. It is placed at the playhead on the MUSIC track. |
 | **Record a voice-over** | Move the playhead, click **Voice-over** and talk while the video plays; click **Stop voice-over** when done. The original sound is muted while you record. |
-| **Insert a video clip** | **Insert video** (or right-click → *Insert video clip here*). It goes on the OVERLAY track and covers the screen while it plays, with its sound mixed in. Right-click → **Picture in picture** to show it in a corner instead. |
+| **Insert a video clip** | **Video** (or right-click → *Insert video clip here*). It goes on the OVERLAY track and covers the screen while it plays, with its sound mixed in. Right-click → **Picture in picture** to show it in a corner instead. |
 | **Insert an image** | Right-click → *Insert image here*. Shows for 4 s; drag its edges to change that. |
 | **Drag and drop** | Drop video, audio or image files from Finder / Explorer onto the timeline, at the time you want them. |
 | **Move / trim a clip** | Drag the clip to move it; drag its edges to trim it. |
@@ -361,6 +395,7 @@ Open **⋯** on the toolbar (or the tray / menu-bar icon).
 | `Ctrl+Alt+P` | `Ctrl+Option+P` | Pause / resume |
 | `Ctrl+Alt+S` | `Ctrl+Option+S` | Region screenshot |
 | `Ctrl+Alt+F` | `Ctrl+Option+F` | Full-screen screenshot |
+| `Ctrl+Alt+D` | `Ctrl+Option+D` | Draw on screen on / off |
 
 In the editors, macOS uses `Cmd` wherever Windows uses `Ctrl`.
 
@@ -375,9 +410,9 @@ In the editors, macOS uses `Cmd` wherever Windows uses `Ctrl`.
 | `←` / `→` (`Shift` for 5 s) | Back / forward 1 s |
 | `Home` / `End` | Go to start / end |
 | `S` | Split at the playhead |
-| `Delete` | Delete the selected section or clip |
-| `M` | Mute part |
-| `[` / `]` | Trim start / end |
+| `Delete` | Delete the selected part or clip |
+| `M` | Mute / unmute the selected part |
+| `[` / `]` | Delete everything before / after the red line |
 | `Ctrl+E` | Export |
 | `Ctrl +` / `Ctrl −` / `Ctrl 0` | Zoom the view in / out / fit |
 | `Esc` | Close a right-click menu |
@@ -480,6 +515,7 @@ ScreenRecord/
 │       ├── toolbar.*            # floating toolbar and recording
 │       ├── picker.*             # "what to record" setup
 │       ├── snip.*               # region-screenshot overlay
+│       ├── draw.* / draw-panel.*  # draw-on-screen layer and its tool panel
 │       ├── image-editor.*       # screenshot editor
 │       ├── video-editor.*       # video editor: tracks, clips, export
 │       ├── annotate.js          # shared drawing / annotation engine

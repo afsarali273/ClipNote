@@ -18,9 +18,7 @@
   .ruler .tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid #363b47; font-size: 10px; color: var(--muted); padding: 2px 0 0 3px; pointer-events: none; }
   .ruler .trimmed { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 6px, rgba(0,0,0,.35) 6px 12px); pointer-events: none; }
   .ruler .cutmark { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(239,68,68,.55) 0 6px, rgba(127,29,29,.55) 6px 12px); pointer-events: none; border-left: 1px solid #ef4444; border-right: 1px solid #ef4444; }
-  .trimh { position: absolute; top: -2px; width: 12px; height: 30px; margin-left: -6px; background: var(--warn); border-radius: 3px; cursor: ew-resize; z-index: 3; }
-  .trimh::after { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: #3b2a00; }
-  .tracks { margin-top: 6px; }
+    .tracks { margin-top: 6px; }
   .track { position: relative; height: 34px; margin: 0 0 3px 1px; background: #15171c; border: 1px solid #262a33; border-radius: 4px; overflow: hidden; cursor: pointer; }
   .track.audio { height: 46px; }
   .track .tlabel { position: absolute; left: 6px; top: 3px; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #e2e8f0; text-shadow: 0 1px 2px #000; pointer-events: none; z-index: 3; }
@@ -55,6 +53,10 @@
   .ctxmenu .k { color: var(--muted); } .ctxmenu .item:hover .k { color: #e5e7eb; }
   .ctxmenu .hdr { padding: 4px 10px 6px; color: var(--muted); font-size: 11px; }
   .ctxmenu .sep { height: 1px; background: #3a3f4b; margin: 4px 2px; }
+  .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 2px 0 4px; }
+  .guide { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 6px 0 2px; padding: 6px 10px; background: #172033; border: 1px solid #2c3d63; border-radius: 6px; font-size: 12px; }
+  .guide i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; margin-right: 4px; }
+  .guide button { margin-left: auto; padding: 3px 10px; font-size: 12px; }
   .lanes { position: relative; max-height: 150px; overflow-y: auto; margin-top: 6px; }
   .lane { position: relative; height: 24px; border-bottom: 1px solid #262a33; }
   .bar { position: absolute; top: 3px; height: 18px; border-radius: 4px; font-size: 11px; line-height: 18px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; color: #0b0d10; font-weight: 600; min-width: 6px; }
@@ -139,19 +141,14 @@
     <div class="time" id="time"><b>0:00.0</b> / 0:00.0</div>
     <label class="row" title="Silence the speakers while editing (does not affect the export)"><input type="checkbox" id="mute"> Mute</label>
     <div class="vsep"></div>
-    <button id="trimIn" title="Trim: start here ( [ )" data-icon="scissors">Start here</button>
-    <button id="trimOut" title="Trim: end here ( ] )" data-icon="scissors">End here</button>
-    <button id="trimReset" title="Clear trim">Clear trim</button>
+    <span class="grp">Edit</span>
+    <button id="splitBtn" title="Cut the video into parts at the red line ( S ). Then click a part on the timeline to select it." data-icon="scissors">Split</button>
+    <button id="delSecBtn" title="Delete the selected part. Playback skips it and carries on with the rest ( Delete ). Undo brings it back." data-icon="trash">Delete part</button>
+    <button id="zoomSecBtn" title="Zoom into part of the screen for the selected section of the VIDEO track only. The camera and audio are not affected. Click a section on the timeline first." data-icon="zoomIn">Zoom</button>
     <div class="vsep"></div>
-    <button id="splitBtn" title="Split the video, camera and audio at the playhead ( S ). Then click a section on the timeline and delete it." data-icon="scissors">Split</button>
-    <button id="delSecBtn" title="Delete the selected section. Playback skips it and carries on with the rest ( Delete )" data-icon="trash">Delete section</button>
-    <div class="vsep"></div>
-    <button id="cutBtn" title="Cut out a section of the video and its sound. Adds a red bar at the playhead; drag it to cover the part you do not want" data-icon="scissors">Cut out</button>
-    <button id="muteBtn" title="Silence a section of the audio while the video keeps playing. Adds an amber bar at the playhead ( M )" data-icon="micOff">Mute part</button>
-    <div class="vsep"></div>
-    <button id="zoomSecBtn" title="Zoom into part of the screen for the selected section of the VIDEO track only. The camera and audio are not affected. Click a section on the timeline first." data-icon="zoomIn">Zoom section</button>
-    <button id="insertBtn" title="Insert a video clip at the playhead on the Overlay track (it covers the screen while it plays). You can also drag video, audio or image files from Finder / Explorer onto the timeline." data-icon="export">Insert video</button>
-    <button id="musicBtn" title="Add a music or sound file to the audio, starting at the playhead. Drag its bar on the timeline to move it." data-icon="music">Add music</button>
+    <span class="grp">Add</span>
+    <button id="insertBtn" title="Insert a video clip at the playhead on the Overlay track (it covers the screen while it plays). You can also drag video, audio or image files from Finder / Explorer onto the timeline." data-icon="export">Video</button>
+    <button id="musicBtn" title="Add a music or sound file to the audio, starting at the playhead. Drag its bar on the timeline to move it." data-icon="music">Music</button>
     <button id="voBtn" title="Record a voice-over from the playhead while the video plays. Click again to stop. The original sound is muted while you record." data-icon="mic">Voice-over</button>
     <span class="audioctl hidden" id="clipCtl"><span class="lbl" id="clipLbl">Clip volume</span><input type="range" id="clipVol" min="0" max="200" step="5" value="100"><span class="val" id="clipVolVal">100%</span></span>
     <div class="grow" style="flex:1"></div>
@@ -167,6 +164,14 @@
   </div>
   <div class="tl" id="tl">
     <div class="ruler" id="ruler"></div>
+    <div class="guide hidden" id="guide">
+      <b>How to edit</b>
+      <span><i>1</i> Click the timeline to move the red line</span>
+      <span><i>2</i> <b>Split</b> (S) where a part starts and where it ends</span>
+      <span><i>3</i> Click the part, then <b>Delete part</b> – or right-click it for zoom, mute, captions and more</span>
+      <span class="muted">Drag files here to add them · Ctrl+Z undoes anything</span>
+      <button id="guideClose" title="Hide this tip">Got it</button>
+    </div>
     <div class="tracks" id="tracks"></div>
     <div class="lanes" id="lanes"></div>
     <div class="playhead" id="playhead"></div>

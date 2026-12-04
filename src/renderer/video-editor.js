@@ -157,6 +157,8 @@ function updateTime() {
   const ps = video.paused ? 'play' : 'pause'; // only replace the icon when it changes: rebuilding it every frame
   if ($('play').dataset.state !== ps) { $('play').dataset.state = ps; $('play').innerHTML = icon(ps); } // swallowed the mouse click
 }
+function playStart() { const c = cutsMerged().find(([a]) => a <= 0.01); return c ? Math.min(duration, c[1]) : 0; }
+function playEnd() { const c = cutsMerged().find(([, b]) => b >= duration - 0.01); return c ? Math.max(0, c[0]) : duration; }
 function togglePlay() {
   // video.play() must be called synchronously, in direct response to the click/keypress, or
   // Chromium's autoplay policy can silently reject it once an `await` (e.g. resuming the audio
@@ -164,7 +166,7 @@ function togglePlay() {
   // appear to do nothing while the Space-bar shortcut (issued the same way) happened to work.
   if (exporting) return;
   if (video.paused) {
-    if (now() >= trimEnd - 0.05 || now() < trimStart) video.currentTime = trimStart;
+    if (now() >= playEnd() - 0.05 || now() < playStart()) video.currentTime = playStart();
     ann.select(null);
     const playPromise = video.play();
     const a = ensureAudio();
@@ -194,11 +196,6 @@ function buildRuler() {
   for (const [a, b] of cutsMerged()) { // cut-out parts: red hatch on the ruler
     const d = document.createElement('div'); d.className = 'cutmark'; d.style.left = (Math.max(0, a) / duration * 100) + '%'; d.style.width = (Math.max(0, Math.min(duration, b) - Math.max(0, a)) / duration * 100) + '%'; r.appendChild(d);
   }
-  const hi = document.createElement('div'); hi.className = 'trimh'; hi.title = 'Drag to trim start'; hi.style.left = (trimStart / duration * 100) + '%';
-  const ho = document.createElement('div'); ho.className = 'trimh'; ho.title = 'Drag to trim end'; ho.style.left = (trimEnd / duration * 100) + '%';
-  dragEl(hi, (t) => { trimStart = Math.min(t, trimEnd - 0.2); seek(trimStart); buildRuler(); }, () => saveSoon());
-  dragEl(ho, (t) => { trimEnd = Math.max(t, trimStart + 0.2); seek(trimEnd); buildRuler(); }, () => saveSoon());
-  r.append(hi, ho);
   buildTracks();
 }
 function dragEl(el, onMove, onEnd) {
@@ -350,7 +347,9 @@ function sectionMenu(track, t, x, y) {
       { label: 'Add music here…', run: () => { seek(t); addMusic(); } },
       { label: 'Record voice-over from here', run: () => { seek(t); toggleVoiceOver(); } });
   }
-  items.push('-', { label: 'Delete section (all tracks, closes the gap in playback)', key: 'Del', danger: true, run: deleteSection });
+  items.push('-', { label: 'Delete everything before here', key: '[', run: () => { seek(t); deleteBeforeAfter('before'); } },
+    { label: 'Delete everything after here', key: ']', run: () => { seek(t); deleteBeforeAfter('after'); } },
+    { label: 'Delete this part (all tracks)', key: 'Del', danger: true, run: deleteSection });
   showMenu(x, y, items);
 }
 function clipMenu(c, x, y) {
@@ -591,17 +590,26 @@ function splitHere() {
   const t = now(); if (t < 0.1 || t > duration - 0.1) { UI.toast('Move the playhead inside the video to split'); return; }
   if (splits.some(x => Math.abs(x - t) < 0.1)) return;
   splits.push(t); splits.sort((a, b) => a - b); selSeg = segAt(t); if (!selTrack) selTrack = 'video'; buildTracks(); saveSoon();
-  UI.toast('Split. Click a section on any track (right-click for options)', 3500);
+  UI.toast('Split! Now click a part to select it – right-click it for more options', 3500);
+}
+function deleteBeforeAfter(which) {
+  if (!duration || exporting) return; video.pause();
+  const t = now(); if (t < 0.1 || t > duration - 0.1) return;
+  const [a, b] = which === 'before' ? [0, t] : [t, duration];
+  if (!splits.some(x => Math.abs(x - t) < 0.05)) { splits.push(t); splits.sort((x, y) => x - y); }
+  ann.add({ id: 'cu' + Date.now().toString(36), type: 'cut', t0: a, t1: b }, false); ann.changed();
+  selSeg = null; selTrack = null; buildRuler(); seek(which === 'before' ? t : Math.max(0, t - 0.05));
+  UI.toast(which === 'before' ? 'Everything before the red line is removed. Ctrl+Z brings it back' : 'Everything after the red line is removed. Ctrl+Z brings it back', 3500);
 }
 function deleteSection() {
   if (!duration || exporting) return;
   if (selClip) { removeClip(); return; }
-  if (!selSeg) { UI.toast('Click a section on the Video, Camera or Audio track first (use Split to make sections)', 3500); return; }
+  if (!selSeg) { UI.toast('First click the part you want to delete (use Split to cut the video into parts)', 3500); return; }
   video.pause(); const [a, b] = selSeg; const at = now();
   ann.add({ id: 'cu' + Date.now().toString(36), type: 'cut', t0: a, t1: b }, false);
   ann.changed(); selSeg = null; selTrack = null; buildRuler();
   if (at >= a && at < b) seek(b >= trimEnd ? Math.max(trimStart, a - 0.05) : b);
-  UI.toast('Section removed. Playback skips it and continues. Ctrl+Z brings it back', 4500);
+  UI.toast('Part deleted. Playback skips it and carries on. Ctrl+Z brings it back', 4500);
 }
 
 function buildLanes() {
@@ -782,7 +790,10 @@ function onDuration(d) {
   if (project && Array.isArray(project.objects)) {
     ann.load(project.objects);
     if (Array.isArray(project.splits)) splits = project.splits.map(Number).filter(t => isFinite(t) && t > 0 && t < duration);
-    if (project.trimEnd > 0) { trimStart = project.trimStart || 0; trimEnd = Math.min(duration, project.trimEnd); }
+    // older projects trimmed the start / end; that is now just a deleted part at each end
+    const ts = Number(project.trimStart) || 0, te = project.trimEnd > 0 ? Math.min(duration, Number(project.trimEnd)) : duration;
+    if (ts > 0.05) { ann.objects.push({ id: 'cu' + Date.now().toString(36) + 'a', type: 'cut', t0: 0, t1: ts }); splits.push(ts); }
+    if (te < duration - 0.05) { ann.objects.push({ id: 'cu' + Date.now().toString(36) + 'b', type: 'cut', t0: te, t1: duration }); splits.push(te); }
     $('saveState').textContent = 'Edits restored';
   }
   if (project && Array.isArray(project.audioClips)) {
@@ -950,28 +961,16 @@ cv.addEventListener('pointerdown', () => { if (!video.paused) { video.pause(); m
 $('play').onclick = togglePlay;
 $('back').onclick = () => { video.pause(); seek(now() - FRAME); };
 $('fwd').onclick = () => { video.pause(); seek(now() + FRAME); };
-$('trimIn').onclick = () => { trimStart = Math.min(now(), trimEnd - 0.2); buildRuler(); saveSoon(); };
-$('trimOut').onclick = () => { trimEnd = Math.max(now(), trimStart + 0.2); buildRuler(); saveSoon(); };
-function addSection(type) {
-  if (!ann || !duration) return;
-  video.pause();
-  const t0 = Math.max(trimStart, Math.min(now(), trimEnd - 0.3));
-  const t1 = Math.min(trimEnd, t0 + 2);
-  const o = ann.add({ id: (type === 'cut' ? 'cu' : 'mu') + Date.now().toString(36), type, t0, t1 });
-  ann.changed(); buildRuler();
-  UI.toast(type === 'cut' ? 'Cut out added at the playhead: drag the bar (or its edges) over the part to remove' : 'Muted part added at the playhead: drag the bar (or its edges) over the part to silence', 4500);
-  return o;
-}
-$('cutBtn').onclick = () => addSection('cut');
 $('splitBtn').onclick = splitHere;
+// first-time guide (remembered per computer)
+(() => { let seen = false; try { seen = localStorage.getItem('clipnote.editGuide') === '1'; } catch { } $('guide').classList.toggle('hidden', seen); })();
+$('guideClose').onclick = () => { $('guide').classList.add('hidden'); try { localStorage.setItem('clipnote.editGuide', '1'); } catch { } };
 $('musicBtn').onclick = addMusic;
 $('voBtn').onclick = toggleVoiceOver;
 $('zoomSecBtn').onclick = zoomSection;
 $('insertBtn').onclick = () => insertVisual('video');
 $('clipVol').oninput = () => { const c = aclips.find(x => x.id === selClip); if (!c) return; c.vol = Number($('clipVol').value) / 100; $('clipVolVal').textContent = Math.round(c.vol * 100) + '%'; if (c.gain) c.gain.gain.value = c.vol; saveSoon(); };
 $('delSecBtn').onclick = deleteSection;
-$('muteBtn').onclick = () => addSection('mute');
-$('trimReset').onclick = () => { trimStart = 0; trimEnd = duration; buildRuler(); saveSoon(); };
 $('vPreset').onchange = () => setVoice({ preset: $('vPreset').value });
 $('vVol').oninput = () => { voice.volume = Number($('vVol').value) || 0; voiceUi(); if (audio && audio.chain) audio.chain.setBoost(voice.volume); };
 $('vVol').onchange = () => setVoice({ volume: Number($('vVol').value) || 0 });
@@ -1002,9 +1001,9 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && (selSeg || selClip) && !ann.selected()) { e.preventDefault(); deleteSection(); return; }
   if (e.key === ',') { $('back').click(); return; }
   if (e.key === '.') { $('fwd').click(); return; }
-  if (e.key === '[') { $('trimIn').click(); return; }
-  if (e.key === ']') { $('trimOut').click(); return; }
-  if (!ctrl && !e.altKey && k === 'm') { $('muteBtn').click(); return; }
+  if (e.key === '[') { deleteBeforeAfter('before'); return; }
+  if (e.key === ']') { deleteBeforeAfter('after'); return; }
+  if (!ctrl && !e.altKey && k === 'm') { if (!selSeg) selectSection('audio', now()); const s = selSeg; muteSection(!(s && ann.objects.some(o => o.type === 'mute' && o.t0 < s[1] && o.t1 > s[0]))); buildTracks(); return; }
   if (e.key === 'Home') { seek(trimStart); return; }
   if (e.key === 'End') { seek(trimEnd); return; }
   if (!ann.selected() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { video.pause(); seek(now() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1)); return; }

@@ -471,6 +471,68 @@ function toggleToolbarButton(key) {
   settings.toolbarButtons = btns; saveSettings(); recreateToolbar();
 }
 
+
+// ---------------------------------------------------------------- draw on screen
+// drawWin: transparent full-screen layer over one display. It is NOT hidden from capture, so ink, text, spotlight
+// and zoom are recorded. drawPanelWin: the floating tool panel, hidden from capture (Windows; macOS capture ignores it).
+let drawWin = null, drawPanelWin = null;
+const drawState = { tool: 'pen', color: '#ef4444', size: 'm', fade: false, board: '' };
+const DRAW_TOOLS = ['pointer', 'pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'text', 'laser', 'spotlight', 'zoom'];
+const PASS_THROUGH = ['pointer', 'laser', 'spotlight']; // the apps underneath keep getting the clicks
+function drawSend(ch, d) { for (const w of [drawWin, drawPanelWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, d); }
+function applyDrawMode() {
+  if (!drawWin || drawWin.isDestroyed()) return;
+  const pass = PASS_THROUGH.includes(drawState.tool);
+  drawWin.setIgnoreMouseEvents(pass, { forward: true }); // forward: mouse moves still reach the page (laser, spotlight)
+  if (!pass) focusDrawLayer(); // keys (shortcuts, typing text) go to the drawing layer
+  keepToolsOnTop();
+}
+// The layer is a non-activating panel on macOS (so it can float over full-screen apps), which never takes the keyboard
+// from the app in front by itself: make ClipNote the active app first, then make the layer the key window.
+function focusDrawLayer() {
+  if (!drawWin || drawWin.isDestroyed()) return;
+  if (IS_MAC) app.focus({ steal: true });
+  drawWin.focus(); drawWin.webContents.focus();
+}
+function keepToolsOnTop() { if (IS_MAC) return; for (const w of [toolbarWin, drawPanelWin]) if (w && !w.isDestroyed()) w.moveTop(); }
+function openDraw() {
+  if (drawWin) { drawWin.showInactive(); drawPanelWin && drawPanelWin.showInactive(); applyDrawMode(); return; }
+  const anchor = toolbarWin && toolbarWin.isVisible() ? toolbarWin.getBounds() : null;
+  const display = anchor ? screen.getDisplayMatching(anchor) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  drawWin = new BrowserWindow({
+    ...OVERLAY, ...display.bounds, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, enableLargerThanScreen: true, show: false, title: `${APP_NAME} drawing`,
+    webPreferences: baseWebPrefs({ backgroundThrottling: false })
+  });
+  drawWin.setAlwaysOnTop(true, 'pop-up-menu'); // above apps and the menu bar, below the toolbar and the tool panel
+  if (IS_MAC) drawWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  initPayloads.set(drawWin.webContents.id, { state: drawState });
+  drawWin.loadURL(uiUrl('draw.html'));
+  drawWin.once('ready-to-show', () => { if (!drawWin) return; drawWin.setBounds(display.bounds); drawWin.showInactive(); applyDrawMode(); });
+  drawWin.on('closed', () => { drawWin = null; closeDraw(); });
+
+  const wa = display.workArea;
+  drawPanelWin = new BrowserWindow({
+    ...OVERLAY, x: wa.x + 12, y: wa.y + Math.round(wa.height / 2 - 300), width: 56, height: 600, frame: false, transparent: true, resizable: false,
+    maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, title: `${APP_NAME} drawing tools`,
+    webPreferences: baseWebPrefs()
+  });
+  drawPanelWin.setAlwaysOnTop(true, 'screen-saver', 1);
+  drawPanelWin.setContentProtection(true);
+  if (IS_MAC) drawPanelWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  initPayloads.set(drawPanelWin.webContents.id, { state: drawState });
+  drawPanelWin.loadURL(uiUrl('draw-panel.html'));
+  drawPanelWin.once('ready-to-show', () => { if (drawPanelWin) { drawPanelWin.showInactive(); keepToolsOnTop(); } });
+  drawPanelWin.on('closed', () => { drawPanelWin = null; closeDraw(); });
+  toolbarSend('draw:active', true);
+}
+function closeDraw() {
+  const a = drawWin, b = drawPanelWin; drawWin = null; drawPanelWin = null;
+  for (const w of [a, b]) if (w && !w.isDestroyed()) w.destroy();
+  toolbarSend('draw:active', false);
+}
+function toggleDraw(on) { if (on === false || (on !== true && drawWin)) closeDraw(); else openDraw(); }
+
 // ---------------------------------------------------------------- menus / tray
 function buildMenu() {
   return Menu.buildFromTemplate([
@@ -479,6 +541,7 @@ function buildMenu() {
     { type: 'separator' },
     withKey('Region screenshot', 'S', { click: screenshotRegion }),
     withKey('Full-screen screenshot', 'F', { click: screenshotFull }),
+    withKey(drawWin ? 'Stop drawing on screen' : 'Draw on screen', 'D', { click: () => toggleDraw() }),
     { type: 'separator' },
     ...qaMenuItems(),
     { type: 'separator' },
@@ -561,7 +624,8 @@ function registerHotkeys() {
     [`${HK_MOD}+R`]: toggleRecord,
     [`${HK_MOD}+P`]: () => recording.active && toolbarSend('rec:command', 'pause'),
     [`${HK_MOD}+S`]: screenshotRegion,
-    [`${HK_MOD}+F`]: screenshotFull
+    [`${HK_MOD}+F`]: screenshotFull,
+    [`${HK_MOD}+D`]: () => toggleDraw()
   };
   for (const [k, fn] of Object.entries(keys)) { try { globalShortcut.register(k, fn); } catch { /* key in use */ } }
 }
@@ -617,6 +681,33 @@ function setupIpc() {
   on('toolbar:record', toggleRecord);
   on('toolbar:region', screenshotRegion);
   on('toolbar:full', screenshotFull);
+  on('draw:toggle', (e, on) => toggleDraw(on));
+  on('draw:set', (e, patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    if (DRAW_TOOLS.includes(patch.tool)) drawState.tool = patch.tool;
+    if (typeof patch.color === 'string' && /^#[0-9a-f]{6}$/i.test(patch.color)) drawState.color = patch.color;
+    if (['s', 'm', 'l'].includes(patch.size)) drawState.size = patch.size;
+    if (typeof patch.fade === 'boolean') drawState.fade = patch.fade;
+    if (['', 'white', 'black'].includes(patch.board)) drawState.board = patch.board;
+    drawSend('draw:state', { ...drawState }); applyDrawMode();
+  });
+  handle('draw:focus', () => { focusDrawLayer(); return true; });
+  on('draw:command', (e, c) => { if (['undo', 'clear', 'zoomOut'].includes(c) && drawWin) drawWin.webContents.send('draw:command', c); });
+  on('draw:panelSize', (e, { w, h }) => {
+    if (!drawPanelWin || !drawWin) return;
+    const b = drawPanelWin.getBounds(), wa = screen.getDisplayMatching(drawWin.getBounds()).workArea;
+    const H = Math.min(Math.round(h), wa.height - 8);
+    drawPanelWin.setBounds({ x: b.x, y: Math.max(wa.y + 4, wa.y + Math.round((wa.height - H) / 2)), width: Math.round(w), height: H });
+  });
+  // a still of the display for the zoom tool, with the ink on it but without the tool panel / toolbar
+  handle('draw:snapshot', async () => {
+    if (!drawWin) return null;
+    const display = screen.getDisplayMatching(drawWin.getBounds());
+    const hidePanel = IS_MAC && drawPanelWin; if (hidePanel) drawPanelWin.setOpacity(0);
+    try { await sleep(IS_MAC ? 0 : 60); const img = await withToolbarHidden(() => captureDisplayImage(display)); return img.toDataURL(); }
+    finally { if (hidePanel && drawPanelWin) drawPanelWin.setOpacity(1); }
+  });
+
   on('toolbar:hide', () => toolbarWin && toolbarWin.hide());
   on('toolbar:resize', (e, { w, h }) => {
     if (!toolbarWin) return;
