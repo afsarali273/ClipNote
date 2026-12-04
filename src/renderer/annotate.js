@@ -297,7 +297,7 @@
     changed(structural = true) { this.o.onChange && this.o.onChange(structural); }
     select(o) { this.selId = o ? o.id : null; this.o.onSelect && this.o.onSelect(this.selected()); this.changed(false); }
     setTool(t) { this.tool = t; this.crop = null; this.c.style.cursor = t === 'select' ? 'default' : 'crosshair'; this.o.onTool && this.o.onTool(t); this.changed(false); }
-    timeDefaults(len = 3) { if (!this.isVideo) return {}; const t0 = this.now(); return { t0, t1: Math.min(this.dur() || t0 + len, t0 + len) }; }
+    timeDefaults(len = 3) { if (!this.isVideo) return {}; const r = this.o.takeSectionRange ? this.o.takeSectionRange(this.tool) : null; if (r) return { t0: r[0], t1: r[1] }; const t0 = this.now(); return { t0, t1: Math.min(this.dur() || t0 + len, t0 + len) }; }
     visible(o) { return visibleAt(o, this.now(), this.isVideo); }
 
     add(obj, select = true) { this.pushHistory(); this.objects.push(obj); if (select) this.select(obj); this.changed(); return obj; }

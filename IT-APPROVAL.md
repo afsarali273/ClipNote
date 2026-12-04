@@ -18,11 +18,13 @@
 - Microphone/screen capture only starts after the user clicks *Record* and picks a source; a countdown and a visible red timer show while recording.
 - **Camera (optional, off by default):** used only when the user ticks *Camera* in the recording setup. The webcam is recorded to a local file next to the recording (`<recording>.camera.webm`) and is never uploaded. Camera access is governed by the operating system's per-user privacy setting; no admin rights or drivers are needed.
 - The QA-to-Word feature only writes files the user chooses (default `Documents\\ClipNote`); it does not need Word installed and does not automate Word.
+- Video editor imports (music, voice-overs, inserted clips) are only files the user picks or drags in; they are copied next to the recording (`<recording>.audio-*`, `<recording>.clip-*`) and only those files can be read back by the editor.
 - Includes a **Blur** tool so users can redact credentials/PII before sharing.
 
 ## Technology
 - Electron 45.5 (Chromium + Node.js), MIT-licensed. Recording uses the standard Windows screen-capture APIs via Chromium (`getDisplayMedia` / `MediaRecorder`, H.264 MP4 output).
-- One bundled runtime library, `docx` 9.5.1 (MIT), used only to write local Word (.docx) reports; it makes no network calls. No other third-party runtime dependencies beyond Electron. Build-time only: `electron-builder`, `resedit` (MIT).
+- One bundled runtime library, `docx` 9.5.1 (MIT), used only to write local Word (.docx) reports; it makes no network calls. Build-time only: `electron-builder`, `resedit` (MIT).
+- Bundled, unmodified: **MediaPipe Selfie Segmentation** 0.1.1675465747 (Google, Apache-2.0) in `src/renderer/vendor/selfie/` – a small person-segmentation model (WebAssembly + TFLite, ~12 MB) used only in the video editor for optional camera backgrounds (blur / replace / remove). It runs fully on-device from the app's own files; no model is downloaded. To run it, the video editor's Content-Security-Policy allows `'wasm-unsafe-eval'` (WebAssembly only; JavaScript `eval` stays blocked).
 - Hardened renderer: `contextIsolation`, `sandbox`, `nodeIntegration: false`, strict Content-Security-Policy, navigation and pop-ups blocked, permission requests only granted to the app's own pages, IPC calls checked against the app origin.
 - Full source code (~2,000 lines of JavaScript/HTML/CSS) is included for review.
 
