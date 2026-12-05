@@ -74,7 +74,7 @@ Built for software engineers and QA: capture a bug, mark it up, cut a clean vide
 | Windows | Windows 10 (2004 or later) or Windows 11, 64-bit. **No admin rights.** |
 | macOS | macOS 12 Monterey or later, Apple Silicon or Intel |
 
-Download from the [latest release](https://github.com/afsarali273/ScreenRecord/releases) (or from the artifacts of a CI run, see [GitHub Actions](#github-actions)).
+Download from the [latest release](https://github.com/afsarali273/ClipNote/releases) (or from the artifacts of a CI run, see [GitHub Actions](#github-actions)).
 
 ### Windows
 
@@ -465,8 +465,8 @@ No admin rights are needed.
 ### Run from source
 
 ```bash
-git clone https://github.com/afsarali273/ScreenRecord.git
-cd ScreenRecord
+git clone https://github.com/afsarali273/ClipNote.git
+cd ClipNote
 npm ci          # install the exact dependencies from package-lock.json
 npm start       # run ClipNote
 ```
@@ -505,7 +505,7 @@ macOS builds must be made on a Mac. They are ad-hoc signed but not notarized. Re
 ## 🗂 Project structure
 
 ```
-ScreenRecord/
+ClipNote/
 ├── src/
 │   ├── main.js                  # Electron main process: windows, tray, capture, files, IPC
 │   ├── preload.js               # the narrow bridge exposed to pages as window.api
@@ -541,7 +541,7 @@ ScreenRecord/
 4. Update this README if you change what users see.
 5. Open a pull request against `main`. CI builds installers for both platforms.
 
-Bug reports and feature requests are welcome in [Issues](https://github.com/afsarali273/ScreenRecord/issues).
+Bug reports and feature requests are welcome in [Issues](https://github.com/afsarali273/ClipNote/issues).
 
 ---
 
