@@ -23,10 +23,11 @@ function render() {
   }), !playing, camSegs(), now());
   drawOverlays(ctx, W, H);
 }
-// a finished frame (export, frame screenshot): screen + annotations + camera at w x h
-function composeFinal(c, w, h) {
-  FaceCam.compose(c, w, h, cam.el, cam.cfg, (cc, src) => Annot.renderScene(cc, { source: src || video, W: w, H: h, objects: ann.objects, t: now(), isVideo: true, zoom: true, editing: false }), false, camSegs(), now());
-  drawOverlays(c, w, h);
+// a finished frame (export, frame screenshot): screen + annotations + camera at w x h, at time t.
+// The fast export passes decoded frames as the screen and camera sources instead of the <video> elements.
+function composeFinal(c, w, h, t = now(), screen = video, camEl = cam.el) {
+  FaceCam.compose(c, w, h, camEl, cam.cfg, (cc, src) => Annot.renderScene(cc, { source: src || screen, W: w, H: h, objects: ann.objects, t, isVideo: true, zoom: true, editing: false }), false, camSegs(), t);
+  drawOverlays(c, w, h, t);
 }
 // ---- cut-out and muted sections (timeline bars of type 'cut' / 'mute')
 const cutsMerged = () => {
@@ -478,8 +479,8 @@ function clipsSync(force) {
 }
 function setOrigGain(duck) { if (!audio) return; const g = voice.noAudio || duck ? 0 : 1; if (audio.origG !== g) { audio.origG = g; audio.origMute.gain.setTargetAtTime(g, audio.ac.currentTime, 0.01); } }
 // draw inserted video / images over the finished frame (they cover the screen and the camera, like track V2)
-function drawOverlays(c, w, h) {
-  const t = now(); if (!aclips.length || cutsMerged().some(([a, b]) => t >= a && t < b)) return;
+function drawOverlays(c, w, h, t = now()) {
+  if (!aclips.length || cutsMerged().some(([a, b]) => t >= a && t < b)) return;
   for (const k of aclips) {
     if (!isVisual(k) || !clipActive(k, t)) continue;
     clipNode(k); const el = k.el;
@@ -679,14 +680,174 @@ function pickMime() {
   return c.find(t => MediaRecorder.isTypeSupported(t)) || '';
 }
 
+// the parts of the timeline that end up in the export: [from, to, start in the output], cut-outs and trim removed
+function keptParts() {
+  const out = []; let a = trimStart, o = 0;
+  for (const [x, y] of cutsMerged()) {
+    if (y <= a) continue; if (x >= trimEnd) break;
+    if (x > a) { out.push([a, x, o]); o += x - a; }
+    a = Math.max(a, y);
+  }
+  if (trimEnd > a + 1e-6) out.push([a, trimEnd, o]);
+  return out;
+}
+function exportModal() {
+  const modal = document.createElement('div'); modal.className = 'modal';
+  modal.innerHTML = `<div class="box"><b>Exporting video…</b><div id="xnote" class="muted" style="margin-top:4px"></div><div class="prog"><i id="xp"></i></div><div class="row"><span id="xpl" class="muted">0%</span><div style="flex:1"></div><button id="xcancel">Cancel</button></div></div>`;
+  document.body.appendChild(modal);
+  const ui = {
+    cancelled: false, onCancel: null,
+    note: (t) => { modal.querySelector('#xnote').textContent = t; },
+    progress: (p) => { p = Math.max(0, Math.min(1, p)); modal.querySelector('#xp').style.width = (p * 100) + '%'; modal.querySelector('#xpl').textContent = Math.round(p * 100) + '%'; },
+    close: () => modal.remove()
+  };
+  modal.querySelector('#xcancel').onclick = () => { ui.cancelled = true; ui.onCancel && ui.onCancel(); };
+  return ui;
+}
+const exportBitrate = (EW, EH) => Math.round(Math.min(16e6, Math.max(1e6, EW * EH * 30 * Number($('expQ').value || 0.05))));
+
 async function exportVideo() {
   if (exporting || !duration) return;
-  const mimeType = pickMime(); const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+  const mimeType = pickMime();
+  const fast = FastExport.supported() && !aclips.some(c => c.kind === 'video'); // inserted video clips: real-time export
+  const ext = fast || mimeType.includes('mp4') ? 'mp4' : 'webm';
   const baseName = (init.name || 'Recording').replace(/\.[^.]+$/, '');
-  const file = await api.exportPath({ name: `${baseName}_edited.${ext}`, ext });
+  let file = await api.exportPath({ name: `${baseName}_edited.${ext}`, ext });
   if (!file) return;
 
   exporting = true; video.pause(); ann.select(null);
+  const ui = exportModal();
+  if (fast) {
+    ui.note('Fast export. Keep this window open.');
+    const t0 = performance.now();
+    try {
+      await fastExport(file, ui);
+      ui.close(); exporting = false; mark();
+      api.showInFolder(file); UI.toast(`Exported in ${Math.max(1, Math.round((performance.now() - t0) / 1000))} s: ${file}`, 5000);
+      return;
+    } catch (e) {
+      if (ui.cancelled) { ui.close(); exporting = false; mark(); UI.toast('Export cancelled'); return; }
+      console.warn('fast export failed, using the real-time export', e);
+      if (!mimeType.includes('mp4')) file = file.replace(/\.mp4$/i, '.webm');
+      ui.progress(0);
+    }
+  }
+  await realtimeExport(file, mimeType, ui);
+}
+
+// Fast export: decode, draw and encode every frame as fast as the machine allows (see fast-export.js).
+async function fastExport(file, ui) {
+  const parts = keptParts(), len = parts.reduce((s, [a, b]) => s + b - a, 0);
+  if (!parts.length || len <= 0) throw new Error('nothing to export');
+  const EW = W - (W % 2), EH = H - (H % 2), FPS = 30;
+  const vcfg = await FastExport.videoEncoderConfig(EW, EH, exportBitrate(EW, EH));
+  const stop = () => { if (ui.cancelled) throw new Error('cancelled'); };
+
+  // 1) sound: the whole mix rendered offline, then encoded to AAC
+  ui.note('Mixing the sound…');
+  let audioTrack = null;
+  const mix = await mixAudio(parts, len); stop();
+  if (mix) {
+    const r = await FastExport.encodeAudio(mix, await FastExport.audioEncoderConfig(mix.sampleRate, 2)); stop();
+    audioTrack = { kind: 'audio', timescale: mix.sampleRate, sampleRate: mix.sampleRate, channels: 2, description: r.description, samples: r.chunks, lastDur: 1024 };
+  }
+
+  // 2) picture: decoded screen (+ camera) frames, drawn exactly like the preview, encoded to H.264
+  ui.note('Fast export. Keep this window open.');
+  const scr = new FastExport.FrameSource(FastExport.demux(await (await fetch(init.mediaUrl)).arrayBuffer()));
+  let camSrc = null, camCv = null;
+  const enc = { e: null, chunks: [], desc: null, err: null };
+  try {
+    await scr.open(parts[0][0] * 1e6);
+    if (cam.el && cam.cfg) {
+      camSrc = new FastExport.FrameSource(FastExport.demux(await (await fetch(init.camera.url)).arrayBuffer()));
+      await camSrc.open(Math.max(0, parts[0][0] - cam.offset) * 1e6);
+      camCv = document.createElement('canvas');
+    }
+    for (const c of aclips) if (c.kind === 'image') { clipNode(c); await c.el.decode().catch(() => { }); }
+    const out = document.createElement('canvas'); out.width = EW; out.height = EH; const octx = out.getContext('2d');
+    enc.e = new VideoEncoder({
+      output: (c, meta) => {
+        if (meta && meta.decoderConfig && meta.decoderConfig.description) enc.desc = FastExport.bytes(meta.decoderConfig.description);
+        const d = new Uint8Array(c.byteLength); c.copyTo(d); enc.chunks.push({ ts: c.timestamp, key: c.type === 'key', data: d });
+      },
+      error: (e) => { enc.err = e; }
+    });
+    enc.e.configure(vcfg);
+    const N = Math.max(1, Math.round(len * FPS)); let pi = 0, lastSeg = null;
+    CamFX.setHold(true);
+    for (let n = 0; n < N; n++) {
+      stop(); if (enc.err) throw enc.err;
+      const ot = n / FPS; while (pi + 1 < parts.length && ot >= parts[pi + 1][2] - 1e-9) pi++;
+      const [a, b, o] = parts[pi], t = Math.min(b - 1e-4, a + ot - o);
+      const sf = await scr.at(t * 1e6);
+      let ce = null;
+      if (camSrc) {
+        const cf = await camSrc.at(Math.max(0, t - cam.offset) * 1e6);
+        if (camCv.width !== cf.displayWidth || camCv.height !== cf.displayHeight) { camCv.width = cf.displayWidth; camCv.height = cf.displayHeight; }
+        if (camCv.frameKey !== cf.timestamp) { camCv.getContext('2d').drawImage(cf, 0, 0); camCv.frameKey = cf.timestamp; }
+        // the background effect: a fresh person mask 15 times a second, reused in between (the preview lags a frame too)
+        if (CamFX.active(camCv, cam.cfg) && (lastSeg == null || Math.abs(cf.timestamp - lastSeg) >= 1e6 / 15 - 2000)) { await CamFX.ready(camCv, cam.cfg); lastSeg = cf.timestamp; }
+        ce = camCv;
+      }
+      composeFinal(octx, EW, EH, t, sf, ce);
+      const vf = new VideoFrame(out, { timestamp: Math.round(n * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+      enc.e.encode(vf, { keyFrame: n % (FPS * 2) === 0 }); vf.close();
+      if (enc.e.encodeQueueSize > 4) await new Promise(r => enc.e.addEventListener('dequeue', r, { once: true }));
+      if (n % 5 === 0) { ui.progress(n / N); await new Promise(r => setTimeout(r, 0)); } // let the progress bar paint
+    }
+    await enc.e.flush(); if (enc.err) throw enc.err;
+  } finally {
+    CamFX.setHold(false); scr.close(); camSrc && camSrc.close();
+    try { enc.e && enc.e.state !== 'closed' && enc.e.close(); } catch { }
+  }
+  if (!enc.desc || !enc.chunks.length) throw new Error('encoder produced no video');
+  ui.progress(1); ui.note('Saving…');
+  const tracks = [{ kind: 'video', timescale: 90000, width: EW, height: EH, description: enc.desc, samples: enc.chunks, lastDur: 90000 / FPS }];
+  if (audioTrack) tracks.push(audioTrack);
+  const bytes = FastExport.writeMp4(tracks);
+  await api.writeVideo({ file, buf: bytes.buffer });
+}
+
+// The export's sound, rendered offline: the recording through the voice chain (silenced in muted parts and
+// under clips that silence it), plus music / voice-over clips, all laid out on the output timeline.
+async function mixAudio(parts, len) {
+  const clips = aclips.filter(c => c.kind !== 'image');
+  if (voice.noAudio && !clips.length) return null;
+  const SR = 48000, off = new OfflineAudioContext(2, Math.max(1, Math.ceil(len * SR)), SR);
+  const decode = async (url) => { try { return await off.decodeAudioData(await (await fetch(url)).arrayBuffer()); } catch { return null; } };
+  let any = false;
+  if (!voice.noAudio) {
+    const buf = await decode(init.mediaUrl);
+    if (buf) {
+      any = true;
+      const fxIn = off.createGain(), gate = off.createGain();
+      const chain = await VoiceFX.build(off, fxIn, { voicePreset: voice.preset, micBoost: voice.volume, autoLevel: false });
+      chain.output.connect(gate); gate.connect(off.destination);
+      for (const [a, b, o] of parts) { const s = off.createBufferSource(); s.buffer = buf; s.connect(fxIn); s.start(o, a, b - a); }
+      const quiet = [...ann.objects.filter(x => x.type === 'mute').map(x => [x.t0, x.t1]), ...clips.filter(c => c.muteOrig).map(c => [c.t0, c.t0 + c.dur])].sort((x, y) => x[0] - y[0]);
+      const merged = []; for (const q of quiet) { const l = merged[merged.length - 1]; if (l && q[0] <= l[1]) l[1] = Math.max(l[1], q[1]); else merged.push([q[0], q[1]]); }
+      for (const [a, b, o] of parts) for (const [x, y] of merged) {
+        const p = Math.max(a, x), q = Math.min(b, y);
+        if (q > p) { gate.gain.setTargetAtTime(0, o + p - a, 0.008); gate.gain.setTargetAtTime(1, o + q - a, 0.008); }
+      }
+    }
+  }
+  for (const c of clips) {
+    const buf = await decode(c.url); if (!buf) continue;
+    any = true;
+    const g = off.createGain(); g.gain.value = c.vol; g.connect(off.destination);
+    for (const [a, b, o] of parts) {
+      const p = Math.max(a, c.t0), q = Math.min(b, c.t0 + c.dur); if (q <= p) continue;
+      const s = off.createBufferSource(); s.buffer = buf; s.connect(g); s.start(o + p - a, (c.inP || 0) + p - c.t0, q - p);
+    }
+  }
+  return any ? off.startRendering() : null;
+}
+
+// Real-time export: plays the edit through once and records the canvas and the audio graph.
+async function realtimeExport(file, mimeType, ui) {
+  ui.note('Plays through once in real time. Keep this window open.');
   const a = ensureAudio(); if (a.ac.state === 'suspended') await a.ac.resume();
   await a.ready; // voice chain in place before recording starts
   a.preview.gain.value = 0;
@@ -696,13 +857,9 @@ async function exportVideo() {
   const octx = out.getContext('2d');
   const stream = out.captureStream(30);
   if (!voice.noAudio || aclips.length) a.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(1e6, EW * EH * 30 * Number($('expQ').value || 0.05)))), audioBitsPerSecond: 96000 });
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: exportBitrate(EW, EH), audioBitsPerSecond: 96000 });
   const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-
-  const modal = document.createElement('div'); modal.className = 'modal';
-  modal.innerHTML = `<div class="box"><b>Exporting video…</b><div class="muted" style="margin-top:4px">Plays through once in real time. Keep this window open.</div><div class="prog"><i id="xp"></i></div><div class="row"><span id="xpl" class="muted">0%</span><div style="flex:1"></div><button id="xcancel">Cancel</button></div></div>`;
-  document.body.appendChild(modal);
-  let cancelled = false; modal.querySelector('#xcancel').onclick = () => { cancelled = true; finish(); };
+  ui.onCancel = () => finish();
 
   const draw = () => composeFinal(octx, EW, EH);
   await new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = trimStart; });
@@ -713,8 +870,7 @@ async function exportVideo() {
   const timer = setInterval(() => {
     applySections(); clipsSync(false);
     draw();
-    const p = Math.min(1, (now() - trimStart - cutBefore(now())) / Math.max(0.01, finalLength()));
-    modal.querySelector('#xp').style.width = (p * 100) + '%'; modal.querySelector('#xpl').textContent = Math.round(p * 100) + '%';
+    ui.progress((now() - trimStart - cutBefore(now())) / Math.max(0.01, finalLength()));
     if (now() >= trimEnd - 0.01 || video.ended) finish();
   }, 1000 / 30);
 
@@ -723,8 +879,8 @@ async function exportVideo() {
     if (done) return; done = true;
     clearInterval(timer); video.pause();
     rec.onstop = async () => {
-      a.preview.gain.value = $('mute').checked ? 0 : 1; exporting = false; modal.remove(); mark();
-      if (cancelled) { UI.toast('Export cancelled'); return; }
+      a.preview.gain.value = $('mute').checked ? 0 : 1; exporting = false; ui.close(); mark();
+      if (ui.cancelled) { UI.toast('Export cancelled'); return; }
       const buf = await new Blob(chunks, { type: mimeType }).arrayBuffer();
       await api.writeVideo({ file, buf });
       api.showInFolder(file); UI.toast('Exported: ' + file, 4000);

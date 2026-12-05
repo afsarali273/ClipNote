@@ -24,7 +24,7 @@
     for (let i = 0; i < n; i++) { const x = rnd() * w, y = rnd() * h, r = (0.04 + rnd() * 0.09) * w, g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba + (0.10 + rnd() * 0.14) + ')'); g.addColorStop(1, rgba + '0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); }
   }
 
-  let seg = null, loading = null, failed = false, busy = false, lastKey = '', mask = null;
+  let seg = null, loading = null, failed = false, busy = false, lastKey = '', mask = null, waiter = null, hold = false;
   const out = document.createElement('canvas'), tmp = document.createElement('canvas'), bgCache = { key: '', c: document.createElement('canvas') };
   let bgImg = null, bgImgSrc = '';
 
@@ -36,7 +36,7 @@
         try {
           seg = new window.SelfieSegmentation({ locateFile: (f) => 'vendor/selfie/' + f });
           seg.setOptions({ modelSelection: 1, selfieMode: false });
-          seg.onResults((r) => { mask = r.segmentationMask; busy = false; window.dispatchEvent(new Event('camfx-frame')); });
+          seg.onResults((r) => { mask = r.segmentationMask; busy = false; if (waiter) { const w = waiter; waiter = null; w(); } window.dispatchEvent(new Event('camfx-frame')); });
           await seg.initialize(); resolve(true);
         } catch (e) { console.warn('segmentation failed to start', e); failed = true; resolve(false); }
       };
@@ -62,11 +62,25 @@
 
   // Returns what to draw for the camera: the video element itself (no effect / model not ready) or a canvas
   // with the effect applied. The mask lags at most one frame behind; that is invisible at 30 fps.
+  // The source is the camera <video>, or (fast export) a canvas holding one decoded frame, tagged with frameKey.
+  const isVideo = (el) => !!el && el.tagName === 'VIDEO';
+  const dims = (el) => isVideo(el) ? [el.videoWidth, el.videoHeight] : [el.width, el.height];
+  const keyOf = (el) => isVideo(el) ? el.currentTime.toFixed(3) : String(el.frameKey);
+  const active = (el, cfg) => !!cfg && !!cfg.bg && cfg.bg !== 'none' && !failed && !!el && (!isVideo(el) || el.readyState >= 2) && dims(el)[0] > 0;
+  // Export: run the segmentation for this exact frame and wait for it, so the mask never lags behind.
+  async function ready(el, cfg) {
+    if (!active(el, cfg)) return;
+    if (!seg && !(await load())) return;
+    const key = keyOf(el); if (key === lastKey && mask && !busy) return;
+    while (busy) await new Promise(r => setTimeout(r, 2)); // a preview frame still in flight
+    lastKey = key; busy = true;
+    await new Promise((r) => { waiter = r; seg.send({ image: el }).catch(() => { busy = false; waiter = null; r(); }); });
+  }
   function frame(el, cfg) {
-    if (!cfg || !cfg.bg || cfg.bg === 'none' || failed || !el || el.readyState < 2 || !el.videoWidth) return el;
+    if (!active(el, cfg)) return el;
     if (!seg) { load(); return cfg.bg === 'cutout' ? null : el; }
-    const w = el.videoWidth, h = el.videoHeight, key = el.currentTime.toFixed(3);
-    if (!busy && key !== lastKey) { lastKey = key; busy = true; seg.send({ image: el }).catch(() => { busy = false; }); }
+    const [w, h] = dims(el), key = keyOf(el);
+    if (!hold && !busy && key !== lastKey) { lastKey = key; busy = true; seg.send({ image: el }).catch(() => { busy = false; }); }
     if (!mask) return cfg.bg === 'cutout' ? null : el;
     if (out.width !== w || out.height !== h) { out.width = w; out.height = h; tmp.width = w; tmp.height = h; }
     const o = out.getContext('2d');
@@ -80,5 +94,6 @@
     o.globalCompositeOperation = 'source-over';
     return out;
   }
-  window.CamFX = { TEMPLATES, frame, load, isCutout: (cfg) => !!cfg && cfg.bg === 'cutout', failed: () => failed };
+  // hold: during the fast export only ready() runs the model, frame() reuses the last mask
+  window.CamFX = { TEMPLATES, frame, ready, load, setHold: (v) => { hold = !!v; }, active, isCutout: (cfg) => !!cfg && cfg.bg === 'cutout', failed: () => failed };
 })();
