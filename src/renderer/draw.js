@@ -1,6 +1,7 @@
 'use strict';
 // Screen drawing layer. The window covers one display; the panel (draw-panel) sets the tool and options.
-// Tools: pointer (clicks go through), pen, highlighter, line, arrow, rect, ellipse, text, laser, spotlight, zoom.
+// Tools: pointer (clicks go through), pen, highlighter, line, arrow, rect, ellipse, text, blur, laser, spotlight, zoom.
+// Blur boxes are drawn on this (recorded) layer, so the hidden area is already blurred in the recording.
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 let dpr = 1, W = 0, H = 0;
 const st = { tool: 'pointer', color: '#ef4444', size: 'm', fade: false, board: '' };
@@ -37,6 +38,10 @@ function drawObj(c, o, now) {
     c.font = `600 ${o.fs}px "Segoe UI", -apple-system, system-ui, sans-serif`; c.textBaseline = 'top';
     c.lineWidth = Math.max(2, o.fs / 7); c.strokeStyle = 'rgba(0,0,0,.6)';
     o.text.split('\n').forEach((ln, i) => { c.strokeText(ln, o.x, o.y + i * o.fs * 1.2); c.fillText(ln, o.x, o.y + i * o.fs * 1.2); });
+  } else if (o.type === 'blur') {
+    const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2), w = Math.abs(o.x2 - o.x1), h = Math.abs(o.y2 - o.y1);
+    if (o.img) { c.globalAlpha = 1; c.drawImage(o.img, x, y, w, h); }
+    else { c.fillStyle = 'rgba(120,128,140,.35)'; c.fillRect(x, y, w, h); c.setLineDash([6, 5]); c.lineWidth = 1.5; c.strokeStyle = '#e5e7eb'; c.strokeRect(x, y, w, h); }
   } else if (o.type === 'zoombox') { c.setLineDash([8, 6]); c.lineWidth = 2; c.strokeStyle = '#22d3ee'; c.strokeRect(Math.min(o.x1, o.x2), Math.min(o.y1, o.y2), Math.abs(o.x2 - o.x1), Math.abs(o.y2 - o.y1)); }
   c.restore();
 }
@@ -95,12 +100,14 @@ addEventListener('pointerdown', (e) => {
   cv.setPointerCapture(e.pointerId);
   if (t === 'pen' || t === 'highlighter') cur = { type: t, color: st.color, w, pts: [[x, y]], fade: st.fade };
   else if (t === 'zoom') cur = { type: 'zoombox', x1: x, y1: y, x2: x, y2: y };
+  else if (t === 'blur') cur = { type: 'blur', x1: x, y1: y, x2: x, y2: y, fade: false }; // never fades: it hides private data
   else cur = { type: t, color: st.color, w, x1: x, y1: y, x2: x, y2: y, fade: st.fade };
 });
 addEventListener('pointerup', () => {
   if (!cur) return;
   const o = cur; cur = null;
   if (o.type === 'zoombox') { zoomIn(o); return; }
+  if (o.type === 'blur') { makeBlur(o); return; }
   if (!o.pts && Math.hypot(o.x2 - o.x1, o.y2 - o.y1) < 4) return; // a click, not a shape
   o.done = performance.now(); layer().push(o);
 });
@@ -125,6 +132,31 @@ function placeCaret(el) { const r = document.createRange(); r.selectNodeContents
 function commitText() {
   if (!textBox) return; const { d, x, y, fs } = textBox, text = d.innerText.replace(/\n+$/, ''); d.remove(); textBox = null;
   if (text.trim()) layer().push({ type: 'text', text, x: x + 4, y: y + 2, fs, color: st.color, fade: st.fade, done: performance.now() });
+}
+
+// ---------------------------------------------------------------- blur (a pixelated, blurred still of the area, kept on top of it)
+async function makeBlur(o) {
+  const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2), w = Math.abs(o.x2 - o.x1), h = Math.abs(o.y2 - o.y1);
+  if (w < 6 || h < 6) return;
+  const box = { type: 'blur', x1: x, y1: y, x2: x + w, y2: y + h, img: null, fade: false, done: performance.now() };
+  // let the drag outline disappear from the screen before taking the still, so it is not baked into the blur
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const url = await api.drawSnapshot().catch(() => null);
+  if (!url) return;
+  const img = new Image();
+  img.onload = () => {
+    const k = img.naturalWidth / W, sx = x * k, sy = y * k, sw = w * k, sh = h * k;
+    const cell = Math.max(6, Math.round(Math.min(w, h) / 10)); // mosaic size: coarse enough that text cannot be read
+    const small = document.createElement('canvas'); small.width = Math.max(1, Math.round(w / cell)); small.height = Math.max(1, Math.round(h / cell));
+    const sc = small.getContext('2d'); sc.imageSmoothingEnabled = true; sc.drawImage(img, sx, sy, sw, sh, 0, 0, small.width, small.height);
+    const out = document.createElement('canvas'); out.width = Math.round(w * dpr); out.height = Math.round(h * dpr);
+    const oc = out.getContext('2d'); oc.imageSmoothingEnabled = true; oc.filter = `blur(${Math.max(4, cell * 0.6 * dpr)}px)`;
+    const pad = cell * dpr; // overdraw the edges so the blur does not fade to transparent at the border
+    oc.drawImage(small, -pad, -pad, out.width + 2 * pad, out.height + 2 * pad);
+    box.img = out;
+  };
+  img.src = url;
+  layer().push(box); // look the list up now: render() replaces ink with a filtered copy every frame
 }
 
 // ---------------------------------------------------------------- zoom (a still of the screen, magnified; ink drawn while zoomed is cleared on zoom out)
@@ -154,7 +186,7 @@ addEventListener('keydown', (e) => {
   if (mod && k === 'z') { command('undo'); return; }
   if (e.key === 'Escape') { if (zoom) zoomOut(); else api.drawSet({ tool: 'pointer' }); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { command('clear'); return; }
-  const map = { p: 'pen', h: 'highlighter', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', t: 'text', x: 'laser', s: 'spotlight', z: 'zoom', v: 'pointer' };
+  const map = { p: 'pen', h: 'highlighter', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', t: 'text', m: 'blur', x: 'laser', s: 'spotlight', z: 'zoom', v: 'pointer' };
   if (!mod && map[k]) api.drawSet({ tool: map[k] });
   if (!mod && k === 'b') api.drawSet({ board: st.board === 'white' ? 'black' : st.board === 'black' ? '' : 'white' });
   if (!mod && k === 'f') api.drawSet({ fade: !st.fade });
