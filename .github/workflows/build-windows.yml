@@ -3,16 +3,73 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
+  # Manual run: build both platforms, and optionally publish a GitHub release.
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish a GitHub release with the installers and zips'
+        type: boolean
+        default: false
+      version:
+        description: 'Version to release, e.g. 1.2.0 (leave empty to bump the latest v* tag by one patch)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  # Works out the version: the typed one, or the latest v* tag with its patch number bumped.
+  # Pushes and pull requests keep the version in package.json and do not release.
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.calc.outputs.version }}
+      release: ${{ steps.calc.outputs.release }}
+    steps:
+      - name: Check out code (with tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: calc
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_INPUT: ${{ inputs.release }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "workflow_dispatch" ]; then
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$VERSION_INPUT" ]; then
+            V="${VERSION_INPUT#v}"
+            if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Version must look like 1.2.3 (got '$VERSION_INPUT')"; exit 1
+            fi
+          else
+            LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+            if [ -z "$LATEST" ]; then V="1.0.0"
+            else
+              IFS=. read -r MA MI PA <<< "${LATEST#v}"
+              V="$MA.$MI.$((PA + 1))"
+            fi
+          fi
+          if [ "$RELEASE_INPUT" = "true" ] && git rev-parse -q --verify "refs/tags/v$V" >/dev/null; then
+            echo "::error::Tag v$V already exists. Type a different version."; exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE_INPUT" >> "$GITHUB_OUTPUT"
+          echo "Version: $V (release: $RELEASE_INPUT)"
+
   build:
     name: build (windows)
+    needs: version
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -27,6 +84,13 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # The build takes its version from package.json; a release run stamps the chosen version into the
+      # build for this job only (package.json in the repository is not changed).
+      - name: Set release version
+        if: needs.version.outputs.version != ''
+        shell: bash
+        run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
 
       - name: Build installer and portable zip
         run: npm run dist
@@ -49,6 +113,7 @@ jobs:
 
   build-macos:
     name: build (macos)
+    needs: version
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -63,6 +128,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Set release version
+        if: needs.version.outputs.version != ''
+        run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
 
       # Unsigned build: the app is ad-hoc signed in build/afterPack.js. Add CSC_LINK / CSC_KEY_PASSWORD
       # (Developer ID certificate) and notarization secrets here to ship a signed build.
@@ -86,8 +155,8 @@ jobs:
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, build-macos]
+    if: needs.version.outputs.release == 'true'
+    needs: [version, build, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,8 +168,12 @@ jobs:
           merge-multiple: true
           path: dist
 
+      # The tag is created by this release step on the commit that was built.
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: ClipNote v${{ needs.version.outputs.version }}
           files: dist/*
           generate_release_notes: true
