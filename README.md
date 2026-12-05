@@ -57,7 +57,7 @@ Built for software engineers and QA: capture a bug, mark it up, cut a clean vide
 | 🎙️ **Voice enhancement** | Noise reduction, clearer speech, boost and auto volume, on-device |
 | 🙂 **Face cam** | Webcam as a bubble or side by side, saved as its own track so you can change it later |
 | 🌫️ **Camera backgrounds** | Blur the room, replace it with a template or your own picture, or show **only you** (no background), like Teams |
-| ✍️ **Draw on screen** | Pen, highlighter, shapes, text, laser pointer, spotlight, zoom and whiteboard, live on the screen and recorded into the video |
+| ✍️ **Draw on screen** | Pen, highlighter, shapes, text, blur, laser pointer, spotlight, zoom and whiteboard, live on the screen and recorded into the video |
 | ✂️ **Snip & screen** | Region or full-screen screenshots, straight into the annotator |
 | 🖍️ **Annotate** | Arrows, boxes, text, pen, highlighter, blur, numbered steps, images, crop |
 | 🎬 **Video editor** | Separate Video / Camera / Audio tracks, split, delete sections, per-section zoom, captions, blur, right-click menus |
@@ -196,7 +196,7 @@ Hold **Shift** for straight lines and perfect squares. The right panel changes c
 Mark up the screen **live**, while you record or present: everything you draw is recorded into the video, the tool panel is not (see the note below).
 
 1. Click **✎** on the toolbar (also shown while recording), press `Ctrl+Alt+D` (`Ctrl+Option+D` on macOS), or pick **Draw on screen** from the tray / menu-bar menu.
-2. A tool panel appears on the left of the screen. Pick a tool, colour and size.
+2. A tool panel appears on the left of the screen. Pick a tool, colour and size. The small ↻ under the drag handle switches it to a horizontal bar at the bottom.
 3. Draw. Switch to **Pointer** (`V` or `Esc`) to use your apps again: the drawings stay on screen.
 4. Click **✎** again (or ✕ on the panel) to close the tools and remove the drawings.
 
@@ -208,12 +208,15 @@ Mark up the screen **live**, while you record or present: everything you draw is
 | Line / Arrow | `L` / `A` | Straight line, arrow |
 | Rectangle / Ellipse | `R` / `O` | Box or circle something (`Shift` for square / circle) |
 | Text | `T` | Click, type, `Enter` to place (`Shift+Enter` for a new line, `Esc` to cancel) |
+| Blur | `M` | Drag over passwords, emails or customer data: that area is blurred on screen, so it is already hidden in the recording. Also on the toolbar (▦ next to ✎), while recording too |
 | Laser pointer | `X` | A glowing dot with a short trail; your apps stay clickable |
 | Spotlight | `S` | Dims everything except a circle around the mouse; apps stay clickable |
 | Zoom | `Z` | Drag over an area to magnify it smoothly; you can draw on the zoomed view. Click or `Esc` to zoom back out |
 | Fading ink | `F` | New drawings disappear by themselves after 3 seconds |
 | Whiteboard | `B` | White board, then black board, then off: a clean page to write on |
 | Undo / Clear | `Ctrl+Z` / `Delete` | Remove the last drawing / everything |
+
+> **About blur.** A blur box blurs what was under it when you drew it and keeps covering that spot. If the content there changes (you scroll, new text appears), the box keeps showing the old blurred picture, so the area stays hidden. Draw a new box if you need to blur something that moved. Stopping the recording closes the drawing tools and removes the boxes.
 
 > **Recording note.** The drawing layer covers the display the toolbar is on, so record **Entire screen** (a single-window recording does not include it). On Windows the tool panel and toolbar are hidden from the recording. On macOS the system capture cannot hide windows, so the panel shows in the video: drag it to a corner, or close it with `Ctrl+Option+D` when you are done.
 

@@ -479,7 +479,7 @@ function toggleToolbarButton(key) {
 let drawWin = null, drawPanelWin = null;
 const drawState = { tool: 'pen', color: '#ef4444', size: 'm', fade: false, board: '', layout: 'vertical' };
 let drawPanelPlaced = ''; // layout the panel was last positioned for; re-placed when the layout changes
-const DRAW_TOOLS = ['pointer', 'pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'text', 'laser', 'spotlight', 'zoom'];
+const DRAW_TOOLS = ['pointer', 'pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'text', 'blur', 'laser', 'spotlight', 'zoom'];
 const PASS_THROUGH = ['pointer', 'laser', 'spotlight']; // the apps underneath keep getting the clicks
 function drawSend(ch, d) { for (const w of [drawWin, drawPanelWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, d); }
 function applyDrawMode() {

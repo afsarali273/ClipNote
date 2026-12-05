@@ -7,6 +7,8 @@ $('btnRegion').onclick = () => api.screenshotRegion();
 $('btnFull').onclick = () => api.screenshotFull();
 $('btnDraw').onclick = () => api.drawToggle();
 $('btnDraw2').onclick = () => api.drawToggle();
+const startBlur = () => { api.drawSet({ tool: 'blur' }); api.drawToggle(true); }; // opens the drawing layer with the blur tool picked
+$('btnBlur').onclick = startBlur; $('btnBlur2').onclick = startBlur;
 api.onDrawActive((on) => document.querySelectorAll('.drawBtn').forEach(b => b.classList.toggle('on', !!on)));
 $('btnMenu').onclick = () => api.toolbarMenu();
 $('btnQa').onclick = () => api.qaMenu();
