@@ -48,6 +48,7 @@ protocol.registerSchemesAsPrivileged([{
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = {
   toolbarPos: null,
+  drawPanelLayout: 'vertical', // 'vertical' | 'horizontal' - the draw-on-screen tool panel
   mic: true,
   micDeviceId: 'default',
   voicePreset: 'natural', // 'off' | 'natural' | 'studio' - see renderer/voice.js
@@ -476,7 +477,8 @@ function toggleToolbarButton(key) {
 // drawWin: transparent full-screen layer over one display. It is NOT hidden from capture, so ink, text, spotlight
 // and zoom are recorded. drawPanelWin: the floating tool panel, hidden from capture (Windows; macOS capture ignores it).
 let drawWin = null, drawPanelWin = null;
-const drawState = { tool: 'pen', color: '#ef4444', size: 'm', fade: false, board: '' };
+const drawState = { tool: 'pen', color: '#ef4444', size: 'm', fade: false, board: '', layout: 'vertical' };
+let drawPanelPlaced = ''; // layout the panel was last positioned for; re-placed when the layout changes
 const DRAW_TOOLS = ['pointer', 'pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'text', 'laser', 'spotlight', 'zoom'];
 const PASS_THROUGH = ['pointer', 'laser', 'spotlight']; // the apps underneath keep getting the clicks
 function drawSend(ch, d) { for (const w of [drawWin, drawPanelWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, d); }
@@ -497,6 +499,7 @@ function focusDrawLayer() {
 function keepToolsOnTop() { if (IS_MAC) return; for (const w of [toolbarWin, drawPanelWin]) if (w && !w.isDestroyed()) w.moveTop(); }
 function openDraw() {
   if (drawWin) { drawWin.showInactive(); drawPanelWin && drawPanelWin.showInactive(); applyDrawMode(); return; }
+  drawState.layout = settings.drawPanelLayout === 'horizontal' ? 'horizontal' : 'vertical'; drawPanelPlaced = '';
   const anchor = toolbarWin && toolbarWin.isVisible() ? toolbarWin.getBounds() : null;
   const display = anchor ? screen.getDisplayMatching(anchor) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   drawWin = new BrowserWindow({
@@ -512,8 +515,9 @@ function openDraw() {
   drawWin.on('closed', () => { drawWin = null; closeDraw(); });
 
   const wa = display.workArea;
+  // starts near the vertical panel's real size; draw:panelSize then fits it exactly
   drawPanelWin = new BrowserWindow({
-    ...OVERLAY, x: wa.x + 12, y: wa.y + Math.round(wa.height / 2 - 300), width: 56, height: 600, frame: false, transparent: true, resizable: false,
+    ...OVERLAY, x: wa.x + 12, y: wa.y + Math.max(0, Math.round(wa.height / 2 - 230)), width: 88, height: Math.min(460, wa.height), frame: false, transparent: true, resizable: false,
     maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, title: `${APP_NAME} drawing tools`,
     webPreferences: baseWebPrefs()
   });
@@ -689,6 +693,7 @@ function setupIpc() {
     if (['s', 'm', 'l'].includes(patch.size)) drawState.size = patch.size;
     if (typeof patch.fade === 'boolean') drawState.fade = patch.fade;
     if (['', 'white', 'black'].includes(patch.board)) drawState.board = patch.board;
+    if (['horizontal', 'vertical'].includes(patch.layout) && patch.layout !== drawState.layout) { drawState.layout = settings.drawPanelLayout = patch.layout; saveSettings(); }
     drawSend('draw:state', { ...drawState }); applyDrawMode();
   });
   handle('draw:focus', () => { focusDrawLayer(); return true; });
@@ -696,8 +701,19 @@ function setupIpc() {
   on('draw:panelSize', (e, { w, h }) => {
     if (!drawPanelWin || !drawWin) return;
     const b = drawPanelWin.getBounds(), wa = screen.getDisplayMatching(drawWin.getBounds()).workArea;
-    const H = Math.min(Math.round(h), wa.height - 8);
-    drawPanelWin.setBounds({ x: b.x, y: Math.max(wa.y + 4, wa.y + Math.round((wa.height - H) / 2)), width: Math.round(w), height: H });
+    // a vertical panel taller than the screen (small screens, 150% scaling) would hide the bottom buttons: go horizontal
+    if (drawState.layout === 'vertical' && h > wa.height - 8) { drawState.layout = 'horizontal'; drawSend('draw:state', { ...drawState }); return; }
+    const W = Math.min(Math.round(w), wa.width - 8), H = Math.min(Math.round(h), wa.height - 8);
+    let x = b.x, y = b.y;
+    if (drawPanelPlaced !== drawState.layout) { // first show or layout switched: dock it
+      drawPanelPlaced = drawState.layout;
+      if (drawState.layout === 'horizontal') { x = wa.x + Math.round((wa.width - W) / 2); y = wa.y + wa.height - H - 12; }
+      else { x = wa.x + 12; y = wa.y + Math.round((wa.height - H) / 2); }
+    }
+    x = Math.max(wa.x, Math.min(x, wa.x + wa.width - W)); y = Math.max(wa.y, Math.min(y, wa.y + wa.height - H));
+    drawPanelWin.setBounds({ x, y, width: W, height: H });
+    drawPanelWin.webContents.invalidate(); // transparent windows on Windows can keep an empty surface after a resize: repaint
+    if (!drawPanelWin.isVisible()) { drawPanelWin.showInactive(); keepToolsOnTop(); }
   });
   // a still of the display for the zoom tool, with the ink on it but without the tool panel / toolbar
   handle('draw:snapshot', async () => {
@@ -773,7 +789,7 @@ function setupIpc() {
   on('cam:bubble', (e, show) => { if (show) openCamBubble(); else closeCamBubble(); });
   handle('rec:finish', (e, { discard, duration, camera }) => {
     const tmp = recording.tmpPath; closeRecFile(); recording.active = false; recording.paused = false;
-    closeCamBubble();
+    closeCamBubble(); closeDraw(); // the recording is over (not just paused): put the drawing tools away
     const camTmp = recording.camTmp; closeCamFile(false);
     if (!tmp) { if (camTmp) try { fs.unlinkSync(camTmp); } catch { } return null; }
     if (discard) { try { fs.unlinkSync(tmp); } catch { } if (camTmp) try { fs.unlinkSync(camTmp); } catch { } return null; }
