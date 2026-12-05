@@ -41,13 +41,14 @@ jobs:
           RELEASE_INPUT: ${{ inputs.release }}
           VERSION_INPUT: ${{ inputs.version }}
         run: |
-          set -euo pipefail
-          if [ "$EVENT" != "workflow_dispatch" ]; then
+          set -eo pipefail
+          V=""
+          if [ "${EVENT:-}" != "workflow_dispatch" ]; then
             echo "version=" >> "$GITHUB_OUTPUT"
             echo "release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -n "$VERSION_INPUT" ]; then
+          if [ -n "${VERSION_INPUT:-}" ]; then
             V="${VERSION_INPUT#v}"
             if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::Version must look like 1.2.3 (got '$VERSION_INPUT')"; exit 1
@@ -88,7 +89,7 @@ jobs:
       # The build takes its version from package.json; a release run stamps the chosen version into the
       # build for this job only (package.json in the repository is not changed).
       - name: Set release version
-        if: needs.version.outputs.version != ''
+        if: needs.version.outputs.release == 'true'
         shell: bash
         run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
 
@@ -130,7 +131,7 @@ jobs:
         run: npm ci
 
       - name: Set release version
-        if: needs.version.outputs.version != ''
+        if: needs.version.outputs.release == 'true'
         run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
 
       # Unsigned build: the app is ad-hoc signed in build/afterPack.js. Add CSC_LINK / CSC_KEY_PASSWORD
