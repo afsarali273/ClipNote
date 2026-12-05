@@ -48,7 +48,7 @@ protocol.registerSchemesAsPrivileged([{
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = {
   toolbarPos: null,
-  drawPanelLayout: 'horizontal', // 'horizontal' | 'vertical' - the draw-on-screen tool panel
+  drawPanelLayout: 'vertical', // 'vertical' | 'horizontal' - the draw-on-screen tool panel
   mic: true,
   micDeviceId: 'default',
   voicePreset: 'natural', // 'off' | 'natural' | 'studio' - see renderer/voice.js
@@ -477,7 +477,7 @@ function toggleToolbarButton(key) {
 // drawWin: transparent full-screen layer over one display. It is NOT hidden from capture, so ink, text, spotlight
 // and zoom are recorded. drawPanelWin: the floating tool panel, hidden from capture (Windows; macOS capture ignores it).
 let drawWin = null, drawPanelWin = null;
-const drawState = { tool: 'pen', color: '#ef4444', size: 'm', fade: false, board: '', layout: 'horizontal' };
+const drawState = { tool: 'pen', color: '#ef4444', size: 'm', fade: false, board: '', layout: 'vertical' };
 let drawPanelPlaced = ''; // layout the panel was last positioned for; re-placed when the layout changes
 const DRAW_TOOLS = ['pointer', 'pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'text', 'laser', 'spotlight', 'zoom'];
 const PASS_THROUGH = ['pointer', 'laser', 'spotlight']; // the apps underneath keep getting the clicks
@@ -499,7 +499,7 @@ function focusDrawLayer() {
 function keepToolsOnTop() { if (IS_MAC) return; for (const w of [toolbarWin, drawPanelWin]) if (w && !w.isDestroyed()) w.moveTop(); }
 function openDraw() {
   if (drawWin) { drawWin.showInactive(); drawPanelWin && drawPanelWin.showInactive(); applyDrawMode(); return; }
-  drawState.layout = settings.drawPanelLayout === 'vertical' ? 'vertical' : 'horizontal'; drawPanelPlaced = '';
+  drawState.layout = settings.drawPanelLayout === 'horizontal' ? 'horizontal' : 'vertical'; drawPanelPlaced = '';
   const anchor = toolbarWin && toolbarWin.isVisible() ? toolbarWin.getBounds() : null;
   const display = anchor ? screen.getDisplayMatching(anchor) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   drawWin = new BrowserWindow({
@@ -515,8 +515,9 @@ function openDraw() {
   drawWin.on('closed', () => { drawWin = null; closeDraw(); });
 
   const wa = display.workArea;
+  // starts near the vertical panel's real size; draw:panelSize then fits it exactly
   drawPanelWin = new BrowserWindow({
-    ...OVERLAY, x: wa.x + 12, y: wa.y + Math.round(wa.height / 2 - 300), width: 56, height: 600, frame: false, transparent: true, resizable: false,
+    ...OVERLAY, x: wa.x + 12, y: wa.y + Math.max(0, Math.round(wa.height / 2 - 230)), width: 88, height: Math.min(460, wa.height), frame: false, transparent: true, resizable: false,
     maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, title: `${APP_NAME} drawing tools`,
     webPreferences: baseWebPrefs()
   });
@@ -525,7 +526,7 @@ function openDraw() {
   if (IS_MAC) drawPanelWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   initPayloads.set(drawPanelWin.webContents.id, { state: drawState });
   drawPanelWin.loadURL(uiUrl('draw-panel.html'));
-  // shown by draw:panelSize once it has been sized and placed, so it never flashes at the wrong size
+  drawPanelWin.once('ready-to-show', () => { if (drawPanelWin) { drawPanelWin.showInactive(); keepToolsOnTop(); } });
   drawPanelWin.on('closed', () => { drawPanelWin = null; closeDraw(); });
   toolbarSend('draw:active', true);
 }
@@ -711,6 +712,7 @@ function setupIpc() {
     }
     x = Math.max(wa.x, Math.min(x, wa.x + wa.width - W)); y = Math.max(wa.y, Math.min(y, wa.y + wa.height - H));
     drawPanelWin.setBounds({ x, y, width: W, height: H });
+    drawPanelWin.webContents.invalidate(); // transparent windows on Windows can keep an empty surface after a resize: repaint
     if (!drawPanelWin.isVisible()) { drawPanelWin.showInactive(); keepToolsOnTop(); }
   });
   // a still of the display for the zoom tool, with the ink on it but without the tool panel / toolbar

@@ -18,10 +18,12 @@
   .sw { width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; -webkit-app-region: no-drag; }
   .sw.on { border-color: #fff; box-shadow: 0 0 0 1px #000; }
   .sizes button { height: 22px; font-size: 11px; font-weight: 600; }
+  .panel button.layoutBtn { width: 22px; height: 20px; color: #8b92a1; } .panel button.layoutBtn svg.i { width: 13px; height: 13px; }
+  body.h .panel button.layoutBtn { height: 30px; }
   .close:hover { background: #40242b !important; color: #f87171; }
   /* vertical layout: two columns so it fits short screens (e.g. 1080p at 150% scaling) */
   body:not(.h) .panel { display: inline-grid; grid-template-columns: 32px 32px; justify-items: center; }
-  body:not(.h) .grip, body:not(.h) .sep, body:not(.h) #colors, body:not(.h) .sizes { grid-column: 1 / -1; }
+  body:not(.h) .grip, body:not(.h) .layoutBtn, body:not(.h) .sep, body:not(.h) #colors, body:not(.h) .sizes { grid-column: 1 / -1; }
   body:not(.h) .sep { width: 60px; }
   #colors { display: grid; gap: 4px; justify-items: center; grid-template-columns: repeat(3, 1fr); }
   .sizes { display: flex; gap: 1px; }
@@ -40,6 +42,7 @@
 <body>
 <div class="panel" id="panel">
   <div class="grip" title="Drag to move" data-icon="grip"></div>
+  <button id="layout" class="layoutBtn" title="Make horizontal" data-icon="rotate"></button>
   <button data-tool="pointer" title="Pointer: use your apps, drawings stay (V / Esc)" data-icon="select"></button>
   <button data-tool="pen" title="Pen (P)" data-icon="pen"></button>
   <button data-tool="highlighter" title="Highlighter (H)" data-icon="highlight"></button>
@@ -63,7 +66,6 @@
   <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
   <button id="clear" title="Clear all (Delete)" data-icon="trash"></button>
   <div class="sep"></div>
-  <button id="layout" title="Switch to vertical / horizontal panel" data-icon="rotate"></button>
   <button id="close" class="close" title="Close drawing tools (drawings are removed)" data-icon="close"></button>
 </div>
 <script src="platform.js"></script>

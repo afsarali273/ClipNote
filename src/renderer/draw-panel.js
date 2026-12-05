@@ -12,12 +12,13 @@ $('board').onclick = () => api.drawSet({ board: st.board === 'white' ? 'black' :
 $('undo').onclick = () => api.drawCommand('undo');
 $('clear').onclick = () => api.drawCommand('clear');
 $('close').onclick = () => api.drawToggle(false);
-$('layout').onclick = () => api.drawSet({ layout: st.layout === 'vertical' ? 'horizontal' : 'vertical' });
+$('layout').onclick = () => api.drawSet({ layout: st.layout === 'horizontal' ? 'vertical' : 'horizontal' });
 function fit() { requestAnimationFrame(() => { const r = $('panel').getBoundingClientRect(); api.drawPanelSize(Math.ceil(r.width + 12), Math.ceil(r.height + 12)); }); }
 function ui(s) {
   const relayout = !!st.layout && s.layout !== st.layout;
   st = s;
-  document.body.classList.toggle('h', s.layout !== 'vertical');
+  document.body.classList.toggle('h', s.layout === 'horizontal');
+  $('layout').title = s.layout === 'horizontal' ? 'Make vertical' : 'Make horizontal';
   if (relayout) fit();
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === s.tool));
   document.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', b.dataset.size === s.size));
