@@ -12,8 +12,13 @@ $('board').onclick = () => api.drawSet({ board: st.board === 'white' ? 'black' :
 $('undo').onclick = () => api.drawCommand('undo');
 $('clear').onclick = () => api.drawCommand('clear');
 $('close').onclick = () => api.drawToggle(false);
+$('layout').onclick = () => api.drawSet({ layout: st.layout === 'vertical' ? 'horizontal' : 'vertical' });
+function fit() { requestAnimationFrame(() => { const r = $('panel').getBoundingClientRect(); api.drawPanelSize(Math.ceil(r.width + 12), Math.ceil(r.height + 12)); }); }
 function ui(s) {
+  const relayout = !!st.layout && s.layout !== st.layout;
   st = s;
+  document.body.classList.toggle('h', s.layout !== 'vertical');
+  if (relayout) fit();
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === s.tool));
   document.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', b.dataset.size === s.size));
   document.querySelectorAll('.sw').forEach(d => d.classList.toggle('on', d.dataset.color === s.color));
@@ -21,4 +26,4 @@ function ui(s) {
   $('board').title = 'Whiteboard (B): ' + (s.board === 'white' ? 'white – click for black' : s.board === 'black' ? 'black – click to turn off' : 'off – click for white');
 }
 api.onDrawState(ui);
-api.getInit().then((i) => { if (i && i.state) ui(i.state); requestAnimationFrame(() => { const r = $('panel').getBoundingClientRect(); api.drawPanelSize(Math.ceil(r.width + 12), Math.ceil(r.height + 12)); }); });
+api.getInit().then((i) => { if (i && i.state) ui(i.state); fit(); });

@@ -44,7 +44,8 @@ window.ICONS = {
   board: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21l4-4 4 4"/>',
   fade: '<path d="M4 18c3-6 5-6 8 0s5 6 8 0" /><path d="M4 8h3M10 8h2M15 8h1" />',
   line: '<line x1="5" y1="19" x2="19" y2="5"/>',
-  chevronDown: '<polyline points="5,9 12,16 19,9"/>'
+  chevronDown: '<polyline points="5,9 12,16 19,9"/>',
+  rotate: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><polyline points="20,4 20,9 15,9"/>'
 };
 window.icon = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${window.ICONS[name] || ''}</svg>`;
 window.hydrateIcons = (root = document) => root.querySelectorAll('[data-icon]').forEach(el => { el.insertAdjacentHTML('afterbegin', window.icon(el.dataset.icon)); });

@@ -19,6 +19,22 @@
   .sw.on { border-color: #fff; box-shadow: 0 0 0 1px #000; }
   .sizes button { height: 22px; font-size: 11px; font-weight: 600; }
   .close:hover { background: #40242b !important; color: #f87171; }
+  /* vertical layout: two columns so it fits short screens (e.g. 1080p at 150% scaling) */
+  body:not(.h) .panel { display: inline-grid; grid-template-columns: 32px 32px; justify-items: center; }
+  body:not(.h) .grip, body:not(.h) .sep, body:not(.h) #colors, body:not(.h) .sizes { grid-column: 1 / -1; }
+  body:not(.h) .sep { width: 60px; }
+  #colors { display: grid; gap: 4px; justify-items: center; grid-template-columns: repeat(3, 1fr); }
+  .sizes { display: flex; gap: 1px; }
+  .sizes button { width: 22px; }
+  .panel { width: max-content; } .panel > * { flex-shrink: 0; } /* never squeeze buttons to the window */
+  /* horizontal layout */
+  body.h .panel { flex-direction: row; padding: 4px 6px 4px 4px; }
+  body.h .grip { width: 14px; height: 30px; }
+  body.h .grip svg.i { transform: none; }
+  body.h .sep { width: 1px; height: 22px; margin: 0 3px; }
+  body.h #colors { grid-template-columns: repeat(6, 1fr); }
+  body.h .sizes button { width: 24px; height: 30px; }
+  body.h .sizes { flex-direction: row; }
 </style>
 </head>
 <body>
@@ -36,9 +52,9 @@
   <button data-tool="spotlight" title="Spotlight (S): dims everything except around the mouse" data-icon="spotlight"></button>
   <button data-tool="zoom" title="Zoom (Z): drag over an area to magnify it, click or Esc to zoom out" data-icon="zoomIn"></button>
   <div class="sep"></div>
-  <div id="colors" style="display:grid;gap:4px;justify-items:center"></div>
+  <div id="colors"></div>
   <div class="sep"></div>
-  <div class="sizes" style="display:flex;flex-direction:column;gap:1px">
+  <div class="sizes">
     <button data-size="s" title="Thin">S</button><button data-size="m" title="Medium">M</button><button data-size="l" title="Thick">L</button>
   </div>
   <div class="sep"></div>
@@ -47,6 +63,7 @@
   <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
   <button id="clear" title="Clear all (Delete)" data-icon="trash"></button>
   <div class="sep"></div>
+  <button id="layout" title="Switch to vertical / horizontal panel" data-icon="rotate"></button>
   <button id="close" class="close" title="Close drawing tools (drawings are removed)" data-icon="close"></button>
 </div>
 <script src="platform.js"></script>
